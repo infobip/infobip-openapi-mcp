@@ -6,6 +6,8 @@ import jakarta.validation.constraints.NotNull;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.NestedConfigurationProperty;
@@ -65,6 +67,13 @@ public record AuthProperties(
         }
         if (defaultChallengePlane == null) {
             defaultChallengePlane = ChallengePlane.IN_META;
+        }
+        for (var i = 0; i < clientHints.size(); i++) {
+            var userAgentPattern = clientHints.get(i).userAgentPattern();
+            if (userAgentPattern != null && !userAgentPattern.isBlank()) {
+                ChallengeHint.compileUserAgentPattern(
+                        PREFIX + ".client-hints[" + i + "].user-agent-pattern", userAgentPattern);
+            }
         }
     }
 
@@ -158,5 +167,21 @@ public record AuthProperties(
      * @param plane            the plane authorization failures of matching requests take
      */
     public record ChallengeHint(
-            @Nullable String userAgentPattern, @NotNull ChallengePlane plane) {}
+            @Nullable String userAgentPattern, @NotNull ChallengePlane plane) {
+
+        /**
+         * Compiles a configured user-agent regex with the hint's matching semantics, failing with a
+         * message naming the configured source, the offending regex and the parse error.
+         */
+        static Pattern compileUserAgentPattern(String source, String userAgentPattern) {
+            try {
+                return Pattern.compile(userAgentPattern, Pattern.CASE_INSENSITIVE);
+            } catch (PatternSyntaxException exception) {
+                throw new IllegalArgumentException(
+                        "%s: invalid regular expression '%s' - %s (at index %d)"
+                                .formatted(source, userAgentPattern, exception.getDescription(), exception.getIndex()),
+                        exception);
+            }
+        }
+    }
 }

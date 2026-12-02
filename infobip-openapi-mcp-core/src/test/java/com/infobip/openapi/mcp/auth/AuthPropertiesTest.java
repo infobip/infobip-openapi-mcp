@@ -3,6 +3,7 @@ package com.infobip.openapi.mcp.auth;
 import static com.infobip.openapi.mcp.auth.AuthProperties.ChallengePlanePreference.AUTO;
 import static com.infobip.openapi.mcp.auth.AuthProperties.ChallengePlanePreference.HTTP;
 import static com.infobip.openapi.mcp.auth.AuthProperties.ChallengePlanePreference.IN_META;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.BDDAssertions.then;
 
 import com.infobip.openapi.mcp.auth.AuthProperties.ChallengePlanePreference;
@@ -74,6 +75,16 @@ class AuthPropertiesTest {
         then(autoDefaulted.isClientHintsConsistentWithPlane()).isTrue();
         then(fixedPlaneWithHints.isClientHintsConsistentWithPlane()).isFalse();
         then(notPartialWithHints.isClientHintsConsistentWithPlane()).isFalse();
+    }
+
+    @Test
+    void shouldCompileChallengeHintPatternsAtBindingTime() {
+        var hints = List.of(new AuthProperties.ChallengeHint("claude([", ChallengePlane.HTTP));
+
+        assertThatExceptionOfType(IllegalArgumentException.class)
+                .isThrownBy(() -> properties(true, null, true, AUTO, hints, null))
+                .withMessageContaining("infobip.openapi.mcp.security.auth.client-hints[0].user-agent-pattern")
+                .withMessageContaining("claude([");
     }
 
     @Test
