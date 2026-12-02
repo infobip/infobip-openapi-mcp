@@ -128,7 +128,7 @@ class ToolSecuritySchemeResolverTest {
                     SecurityScheme.Type.APIKEY);
             var resolver = new ToolSecuritySchemeResolver(properties("", "required_scope"));
 
-            var advertisement = resolver.resolve(openApi, operation(null));
+            var advertisement = wire(resolver.resolve(openApi, operation(null)));
 
             then(advertisement).contains(List.of(Map.of("type", "oauth2", "scopes", List.of("required_scope"))));
         }
@@ -141,7 +141,7 @@ class ToolSecuritySchemeResolverTest {
         void shouldOfferOAuth2AlongsideAnonymousForSilentSpecification() {
             var resolver = new ToolSecuritySchemeResolver(properties("", "required_scope"));
 
-            var advertisement = resolver.resolve(openApi(null), operation(null));
+            var advertisement = wire(resolver.resolve(openApi(null), operation(null)));
 
             then(advertisement)
                     .contains(List.of(
@@ -153,7 +153,7 @@ class ToolSecuritySchemeResolverTest {
             var resolver = new ToolSecuritySchemeResolver(properties("", "required_scope"));
 
             var advertisement =
-                    resolver.resolve(openApi(List.of(requirement(OAUTH_SCHEME, "zalo:read"))), operation(null));
+                    wire(resolver.resolve(openApi(List.of(requirement(OAUTH_SCHEME, "zalo:read"))), operation(null)));
 
             then(advertisement)
                     .contains(List.of(Map.of("type", "oauth2", "scopes", List.of("required_scope", "zalo:read"))));
@@ -163,7 +163,7 @@ class ToolSecuritySchemeResolverTest {
         void shouldSplitCommaSeparatedMandatoryScopes() {
             var resolver = new ToolSecuritySchemeResolver(properties("", "required_scope,offline_access"));
 
-            var advertisement = resolver.resolve(openApi(null), operation(null));
+            var advertisement = wire(resolver.resolve(openApi(null), operation(null)));
 
             then(advertisement).get().satisfies(schemes -> then(schemes.get(1))
                     .containsEntry("scopes", List.of("offline_access", "required_scope")));
@@ -178,7 +178,7 @@ class ToolSecuritySchemeResolverTest {
             var resolver = new ToolSecuritySchemeResolver(properties("x-scopes", ""));
             var operation = operationWithExtension("x-scopes", List.of("cci:read", "cci:write"));
 
-            var advertisement = resolver.resolve(openApi(null), operation);
+            var advertisement = wire(resolver.resolve(openApi(null), operation));
 
             then(advertisement).contains(List.of(Map.of("type", "oauth2", "scopes", List.of("cci:read", "cci:write"))));
         }
@@ -188,7 +188,7 @@ class ToolSecuritySchemeResolverTest {
             var resolver = new ToolSecuritySchemeResolver(properties("x-scopes", ""));
             var operation = operationWithExtension("x-scopes", "cci:read");
 
-            var advertisement = resolver.resolve(openApi(null), operation);
+            var advertisement = wire(resolver.resolve(openApi(null), operation));
 
             then(advertisement).contains(List.of(Map.of("type", "oauth2", "scopes", List.of("cci:read"))));
         }
@@ -202,7 +202,7 @@ class ToolSecuritySchemeResolverTest {
             scopes.add(" ");
             var operation = operationWithExtension("x-scopes", scopes);
 
-            var advertisement = resolver.resolve(openApi(null), operation);
+            var advertisement = wire(resolver.resolve(openApi(null), operation));
 
             then(advertisement).contains(List.of(Map.of("type", "oauth2", "scopes", List.of("cci:read"))));
         }
@@ -212,7 +212,7 @@ class ToolSecuritySchemeResolverTest {
             var resolver = new ToolSecuritySchemeResolver(properties("x-scopes", ""));
             var operation = operationWithExtension("x-scopes", List.of());
 
-            var advertisement = resolver.resolve(openApi(null), operation);
+            var advertisement = wire(resolver.resolve(openApi(null), operation));
 
             then(advertisement).contains(List.of(Map.of("type", "noauth")));
         }
@@ -221,7 +221,7 @@ class ToolSecuritySchemeResolverTest {
         void shouldAdvertiseAnonymousOptionWithoutExtension() {
             var resolver = new ToolSecuritySchemeResolver(properties("x-scopes", ""));
 
-            var advertisement = resolver.resolve(openApi(null), operation(null));
+            var advertisement = wire(resolver.resolve(openApi(null), operation(null)));
 
             then(advertisement).contains(List.of(Map.of("type", "noauth")));
         }
@@ -231,7 +231,7 @@ class ToolSecuritySchemeResolverTest {
             var resolver = new ToolSecuritySchemeResolver(properties("x-scopes", "required_scope"));
             var operation = operationWithExtension("x-scopes", "cci:read");
 
-            var advertisement = resolver.resolve(openApi(null), operation);
+            var advertisement = wire(resolver.resolve(openApi(null), operation));
 
             then(advertisement)
                     .contains(List.of(Map.of("type", "oauth2", "scopes", List.of("cci:read", "required_scope"))));
@@ -239,7 +239,17 @@ class ToolSecuritySchemeResolverTest {
     }
 
     private Optional<List<Map<String, Object>>> resolve(OpenAPI openApi, Operation operation) {
-        return new ToolSecuritySchemeResolver(properties("", "")).resolve(openApi, operation);
+        return resolveWith(properties("", ""), openApi, operation);
+    }
+
+    private Optional<List<Map<String, Object>>> resolveWith(
+            ScopeProperties properties, OpenAPI openApi, Operation operation) {
+        return wire(new ToolSecuritySchemeResolver(properties).resolve(openApi, operation));
+    }
+
+    private static Optional<List<Map<String, Object>>> wire(Optional<List<ToolSecurityScheme>> advertisement) {
+        return advertisement.map(
+                schemes -> schemes.stream().map(ToolSecurityScheme::toWire).toList());
     }
 
     private static ScopeProperties properties(String scopeExtensions, String mandatoryScopes) {
