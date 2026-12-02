@@ -1,11 +1,13 @@
 package com.infobip.openapi.mcp.auth.scope;
 
+import com.infobip.openapi.mcp.auth.AuthChallengeMeta;
 import com.infobip.openapi.mcp.auth.OAuthProperties;
 import com.infobip.openapi.mcp.config.ApiBaseUrlProvider;
 import com.infobip.openapi.mcp.util.XForwardedHostCalculator;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.web.util.UriComponentsBuilder;
 
 /**
@@ -18,7 +20,6 @@ import org.springframework.web.util.UriComponentsBuilder;
  */
 public class WwwAuthenticateProvider {
 
-    private static final String INSUFFICIENT_SCOPE_ERROR = "insufficient_scope";
     private static final String CHALLENGE_ERROR_DESCRIPTION = "You need to provide valid credentials to continue";
 
     private final OAuthProperties oAuthProperties;
@@ -63,7 +64,7 @@ public class WwwAuthenticateProvider {
      * @return the formatted WWW-Authenticate header value with error information
      */
     public String buildWwwAuthenticateHeaderWithScopeError(HttpServletRequest request) {
-        return buildWwwAuthenticateHeader(request, INSUFFICIENT_SCOPE_ERROR, null);
+        return buildWwwAuthenticateHeader(request, AuthChallengeMeta.ERROR_INSUFFICIENT_SCOPE, null);
     }
 
     /**
@@ -72,17 +73,20 @@ public class WwwAuthenticateProvider {
      * <p>
      * Hosts with mixed authentication (ChatGPT connectors) read authorization hints from the MCP
      * layer instead of the transport plane, and their documented value format requires both an
-     * {@code error} and an {@code error_description} parameter. The challenge therefore always
-     * reports {@code insufficient_scope} with a sign-in instruction, regardless of whether the
-     * backing API answered {@code 401} or {@code 403} — both mean "valid credentials are required to continue"
-     * for an anonymous caller.
+     * {@code error} and an {@code error_description} parameter. The error is status-faithful in
+     * RFC 6750 terms — {@code invalid_token} for a {@code 401}, {@code insufficient_scope} for a
+     * {@code 403} — which also lets the delivery filter recover the transport status when it
+     * upgrades the response; see {@link AuthChallengeMeta}. The instruction text is identical for
+     * both: to the caller both mean "valid credentials are required to continue".
      * </p>
      *
      * @param request the HTTP servlet request used to determine the resource metadata URL
+     * @param status  the backing API's authorization failure, {@code 401} or {@code 403}
      * @return the formatted challenge parameter string
      */
-    public String buildWwwAuthenticateChallenge(HttpServletRequest request) {
-        return buildWwwAuthenticateHeader(request, INSUFFICIENT_SCOPE_ERROR, CHALLENGE_ERROR_DESCRIPTION);
+    public String buildWwwAuthenticateChallenge(HttpServletRequest request, HttpStatusCode status) {
+        return buildWwwAuthenticateHeader(
+                request, AuthChallengeMeta.challengeErrorFor(status), CHALLENGE_ERROR_DESCRIPTION);
     }
 
     private String buildWwwAuthenticateHeader(

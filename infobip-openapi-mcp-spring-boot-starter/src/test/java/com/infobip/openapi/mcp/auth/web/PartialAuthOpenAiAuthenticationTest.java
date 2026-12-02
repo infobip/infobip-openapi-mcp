@@ -27,10 +27,14 @@ class PartialAuthOpenAiAuthenticationTest extends AuthenticationTestBase {
             {"jsonrpc": "2.0", "method": "tools/call", "id": 2, "params": {"name": "get_users", "arguments": {}}}""";
 
     /**
-     * The challenge as it appears inside the JSON response body, i.e. with its RFC 6750 parameter
-     * quotes escaped. No {@code scope} segment: the test spec discovers no scopes.
+     * The challenge error parameters as they appear inside the JSON response body, i.e. with their
+     * RFC 6750 parameter quotes escaped. No {@code scope} segment: the test spec discovers no scopes.
+     * The error is status-faithful: {@code invalid_token} for a 401, {@code insufficient_scope} for a 403.
      */
-    private static final String CHALLENGE_ERROR_PARAMS =
+    private static final String UNAUTHORIZED_ERROR_PARAMS =
+            "error=\\\"invalid_token\\\", error_description=\\\"You need to provide valid credentials to continue\\\"";
+
+    private static final String FORBIDDEN_ERROR_PARAMS =
             "error=\\\"insufficient_scope\\\", error_description=\\\"You need to provide valid credentials to continue\\\"";
 
     private static final String META_CHALLENGE_ARRAY_OPEN = "\"mcp/www_authenticate\":[\"Bearer resource_metadata=";
@@ -69,13 +73,13 @@ class PartialAuthOpenAiAuthenticationTest extends AuthenticationTestBase {
         then(response.getHeaders().get(HttpHeaders.WWW_AUTHENTICATE)).isNull();
         then(response.getBody()).contains("\"isError\":true");
         then(response.getBody()).contains(META_CHALLENGE_ARRAY_OPEN);
-        then(response.getBody()).contains(CHALLENGE_ERROR_PARAMS);
+        then(response.getBody()).contains(UNAUTHORIZED_ERROR_PARAMS);
         then(response.getBody()).contains("apiError").contains("denied");
         verifyNoAuthUrlCalls();
     }
 
     @Test
-    void shouldAnnotateApiForbiddenWithTheSameChallengeAsUnauthorized() {
+    void shouldAnnotateApiForbiddenInBandWithScopeErrorChallenge() {
         // given
         getStaticWireMockServer()
                 .stubFor(get(urlEqualTo("/users"))
@@ -88,12 +92,12 @@ class PartialAuthOpenAiAuthenticationTest extends AuthenticationTestBase {
         // when
         var response = restTemplate.exchange(mcpUrl(), HttpMethod.POST, entity, String.class);
 
-        // then — same in-band signal: both statuses mean "valid credentials are required to continue"
+        // then — same in-band shape, the error parameter reflecting this status
         then(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         then(response.getHeaders().get(HttpHeaders.WWW_AUTHENTICATE)).isNull();
         then(response.getBody()).contains("\"isError\":true");
         then(response.getBody()).contains(META_CHALLENGE_ARRAY_OPEN);
-        then(response.getBody()).contains(CHALLENGE_ERROR_PARAMS);
+        then(response.getBody()).contains(FORBIDDEN_ERROR_PARAMS);
         then(response.getBody()).contains("apiError").contains("insufficient");
         verifyNoAuthUrlCalls();
     }

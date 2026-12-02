@@ -1,43 +1,40 @@
 package com.infobip.openapi.mcp.auth;
 
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 
 /**
  * Wire contract of the partial-authentication body carrier: the challenge a tool result travels
- * with, as {@code _meta} entries on an {@code isError} {@link io.modelcontextprotocol.spec.McpSchema.CallToolResult}.
+ * with, as the {@code mcp/www_authenticate} {@code _meta} entry of an {@code isError}
+ * {@link io.modelcontextprotocol.spec.McpSchema.CallToolResult}.
  *
- * <ul>
- *   <li>{@link #CLIENT_KEY} — {@code WWW-Authenticate} header values, consumed by in-band clients
- *       and by the partial-authentication delivery filter when it upgrades the response to an HTTP
- *       challenge.
- *   <li>{@link #STATUS_KEY} — the status of the failed backing-API call ({@code {"status": n}}) as
- *       server-namespaced metadata, per the {@code _meta} key grammar of the MCP specification. It
- *       tells the delivery filter which transport status to write - the challenge string itself is
- *       identical for {@code 401} and {@code 403} - and is otherwise ignorable client metadata.
- * </ul>
+ * <p>The challenge is status-faithful in RFC 6750 terms: {@code error="invalid_token"} marks a
+ * {@code 401} from the backing API, {@code error="insufficient_scope"} a {@code 403}. That mapping
+ * is the contract between its two readers — the composing {@link com.infobip.openapi.mcp.auth.scope.WwwAuthenticateProvider}
+ * and the {@link com.infobip.openapi.mcp.auth.web.PartialAuthChallengeFilter}, which recovers the
+ * transport status from the parameter when it upgrades a buffered response to an HTTP challenge.
+ * Parsing stays confined to values this server composed itself.
  *
- * <p>The marker is server-composed: API error bodies land in {@code content[].text} and clients
- * cannot influence result {@code _meta}, so presence of these keys is authoritative — unlike
- * heuristic inspection of error text.
+ * <p>The entry is server-composed: API error bodies land in {@code content[].text} and clients
+ * cannot influence result {@code _meta}, so its presence is authoritative — unlike heuristic
+ * inspection of error text.
  */
 public final class AuthChallengeMeta {
 
     public static final String CLIENT_KEY = "mcp/www_authenticate";
-    public static final String STATUS_KEY = "com.infobip/auth-failure";
+
+    public static final String ERROR_INVALID_TOKEN = "invalid_token";
+    public static final String ERROR_INSUFFICIENT_SCOPE = "insufficient_scope";
 
     private AuthChallengeMeta() {}
 
-    /** The {@code _meta} map for an annotated tool result: challenge plus status entry. */
-    public static Map<String, Object> of(HttpStatusCode status, List<String> wwwAuthenticate) {
-        var meta = new LinkedHashMap<String, Object>();
-        meta.put(CLIENT_KEY, List.copyOf(wwwAuthenticate));
-        meta.put(STATUS_KEY, Map.of("status", status.value()));
-        return Map.copyOf(meta);
+    /** The {@code _meta} map for an annotated tool result: the challenge entry, nothing else. */
+    public static Map<String, Object> of(List<String> wwwAuthenticate) {
+        return Map.of(CLIENT_KEY, List.copyOf(wwwAuthenticate));
     }
 
     /** Whether {@code status} is an authorization failure ({@code 401} or {@code 403}). */
@@ -45,5 +42,21 @@ public final class AuthChallengeMeta {
         return status != null
                 && (status.value() == HttpStatus.UNAUTHORIZED.value()
                         || status.value() == HttpStatus.FORBIDDEN.value());
+    }
+
+    /** The {@code error} parameter our composed challenge carries for an authorization {@code status}. */
+    public static String challengeErrorFor(HttpStatusCode status) {
+        return status.value() == HttpStatus.UNAUTHORIZED.value() ? ERROR_INVALID_TOKEN : ERROR_INSUFFICIENT_SCOPE;
+    }
+
+    /** The transport status a composed challenge's {@code error} parameter denotes, if it is ours. */
+    public static Optional<HttpStatus> statusForChallengeError(@Nullable String error) {
+        if (ERROR_INVALID_TOKEN.equals(error)) {
+            return Optional.of(HttpStatus.UNAUTHORIZED);
+        }
+        if (ERROR_INSUFFICIENT_SCOPE.equals(error)) {
+            return Optional.of(HttpStatus.FORBIDDEN);
+        }
+        return Optional.empty();
     }
 }
