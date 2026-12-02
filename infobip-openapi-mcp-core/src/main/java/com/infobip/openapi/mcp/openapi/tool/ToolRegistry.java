@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.infobip.openapi.mcp.apps.AppMeta;
 import com.infobip.openapi.mcp.apps.AppStructuredContent;
 import com.infobip.openapi.mcp.apps.AppToolExtension;
+import com.infobip.openapi.mcp.auth.scope.ToolSecurityScheme;
 import com.infobip.openapi.mcp.auth.scope.ToolSecuritySchemeResolver;
 import com.infobip.openapi.mcp.config.OpenApiMcpProperties;
 import com.infobip.openapi.mcp.openapi.OpenApiRegistry;
@@ -246,7 +247,9 @@ public class ToolRegistry {
         if (declareSecuritySchemes && securitySchemeResolver != null) {
             securitySchemeResolver
                     .resolve(fullOperation.openApi(), fullOperation.operation())
-                    .ifPresent(schemes -> meta.put(SECURITY_SCHEMES_META_KEY, schemes));
+                    .ifPresent(schemes -> meta.put(
+                            SECURITY_SCHEMES_META_KEY,
+                            schemes.stream().map(ToolSecurityScheme::toWire).toList()));
         }
         return meta;
     }
