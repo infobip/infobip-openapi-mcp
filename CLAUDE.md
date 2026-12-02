@@ -160,50 +160,38 @@ customize framework functionality. Take **extra care** to maintain backwards com
 
 ### Authentication
 
-Authentication is handled by `InitialAuthenticationFilter`. When `infobip.openapi.mcp.security.auth.enabled: true`,
-every MCP interaction delegates credential validation to the endpoint at `infobip.openapi.mcp.security.auth.auth-url`
-(`security.auth.partial: false`, the default and historically only behavior). OAuth support
-(`OAuthConfiguration`, `OAuthController`) proxies `/.well-known` endpoints to the authorization server.
+`security.auth.enabled` gates credentials through `InitialAuthenticationFilter` against `auth-url`;
+`OAuthConfiguration`/`OAuthController` proxy the `/.well-known` endpoints to the authorization server.
 
-With `security.auth.partial: true` the credential-validation filter is not even registered (it would only pass
-traffic through) — `auth-url` is then optional (`@AssertTrue` on `AuthProperties`) — and the backing HTTP API is
-the authorization authority: `ToolHandler` catches API `401`/`403`
-and calls `PartialAuthChallengeHandler` (a collaborator built when `partial` is set, injected into `ToolHandler`
-as an `Optional`), which **always** produces an `isError` result keeping the raw API body and attaches
-`WwwAuthenticateProvider.buildWwwAuthenticateChallenge` under `_meta["mcp/www_authenticate"]` (SEP-1489, draft — since
-closed unratified, the key survives as ChatGPT connector convention), plus — when the HTTP plane is possible, and only
-where the delivery filter can actually reach the response (never on the legacy SSE protocol, whose results ride an
-unbuffered GET stream and therefore carry public keys only) — the
-server-internal `_meta["x-infobip/auth-failure"]` (`{"status": n}`) status entry. The `AuthChallengeMeta` class is that
-contract. Detection lives only at this catch site, where the status exists as a code; the marker is server-composed
-(`_meta` of a result), so neither clients nor API response bodies can forge it.
+`security.auth.partial: true` does not register that filter at all, makes `auth-url` optional
+(`@AssertTrue` matrix in `AuthProperties`), and makes the backing HTTP API the authorization authority.
+Only `401` and `403` are authorization failures (`AuthChallengeMeta.isAuthorizationFailure`); every other
+API error status passes through as a plain `isError` result. Detection lives exclusively at the
+`ToolHandler` catch site, where the status exists as a code; it feeds `PartialAuthChallengeHandler`
+(`Optional` collaborator), which always returns an `isError` result keeping the raw API body and attaches
+(`AuthChallengeMeta` is that contract):
 
-`PartialAuthChallengeFilter` (registered by `AuthConfiguration.PartialAuthentication` when the plane may be
-HTTP, registration disabled on the legacy SSE protocol)
-decides delivery per request: when the buffered POST response carries the structural marker and the effective plane is
-`HTTP`, the body is discarded and a transport `401`/`403` + `WWW-Authenticate` + error model is written — possible
-because `BufferingMcpResponse` keeps the real response uncommitted, so the upgrade works on STATELESS JSON and on
-STREAMABLE JSON/SSE-framed responses alike. Otherwise the response is emitted as produced with the internal status key
-stripped: clients only ever see `mcp/www_authenticate`. Only POST exchanges are buffered — long-lived GET SSE streams
-are never touched — and responses that delegated themselves (`sendError`) or never carried a result (legacy SSE `202`
-exchanges) pass through in-band. Detection is structural on the server-composed marker; the byte-level key check only
-gates parsing, never triggers on its own (the rejected response-body-heuristic anti-pattern stays rejected).
+- `_meta["mcp/www_authenticate"]` — the challenge, always the only client-visible auth key;
+- `_meta["x-infobip/auth-failure"]` (`{"status": n}`) — internal upgrade marker, attached only when HTTP
+  delivery is possible, and stripped before any body reaches a client. It is server-composed, so neither
+  clients nor API response bodies can forge it.
 
-On the `in-meta` plane no delivery filter is registered at all: the same attach path runs, without wrapping,
-buffering or the internal status key, so the in-band challenge works on every transport. `ToolRegistry.getTools()` additionally emits
-`_meta.securitySchemes` (SEP-1488, open draft) (`noauth` + `oauth2` with sorted discovered scopes) on every tool
-whenever the in-band plane is possible (`in-meta` or `auto`); the tool builder's `meta()` replaces rather than merges, so `composeToolMeta` is the single composition
-point and must keep merging MCP Apps keys with auth keys — do not move auth vocabulary into `AppMeta`.
+`PartialAuthChallengeFilter` (registered when the plane may be HTTP, never effective on the legacy SSE
+protocol) decides delivery per request: a buffered POST response carrying the marker on the effective
+`HTTP` plane is discarded and replaced by a transport `401`/`403` + `WWW-Authenticate` + error model —
+possible because `BufferingMcpResponse` keeps the real response uncommitted. Otherwise the body is emitted
+as produced, with the internal key stripped. Only POST exchanges are buffered; GET SSE streams are never
+touched. Delivery detection is structural on the server-composed marker only — never add response-body
+heuristics.
 
-The `auto` plane routes per request: `ChallengePlaneResolver` (starter bean only on this plane) matches
-the request's `User-Agent` against configured `security.auth.client-hints` plus built-in known-client patterns
-(`claude*` → `HTTP`, `openai-mcp*`/`codex-mcp-client*` → `IN_META`), defaulting to `default-challenge-plane` (`IN_META`).
-The resolver is a UX router, not a security control — the backing API remains the authorization authority; client-
-provided identity is spoofable by design. It is a starter bean behind `@ConditionalOnMissingBean`, so application code
-may replace it to route the planes however it likes. A future `PER_TOOL` mode would classify operations by their OpenAPI
-`security` requirements; the seams are the attach decision at `PartialAuthChallengeHandler.handle` (invoked by the
-`ToolHandler` catch site, which knows the operation), the `partial`/`challenge-plane` flags in `AuthProperties`, and
-the plane check in `PartialAuthChallengeFilter`.
+On the `in-meta` plane no filter is registered: same attach path, no wrapping, buffering, or internal key.
+`ToolRegistry.composeToolMeta` emits `_meta.securitySchemes` (`noauth` + `oauth2` with discovered scopes)
+whenever the in-band plane is possible; it is the single composition point and must keep merging MCP Apps
+keys with auth keys — do not move auth vocabulary into `AppMeta`.
+
+The `auto` plane routes per request via `ChallengePlaneResolver` (see extensibility table above). It is a
+UX router, not a security control: the backing API stays the authorization authority, and client-supplied
+identity is spoofable by design.
 
 ### Schema Transformation
 
