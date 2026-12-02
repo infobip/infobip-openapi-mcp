@@ -171,16 +171,17 @@ API error status passes through as a plain `isError` result. Detection lives exc
 (`Optional` collaborator), which always returns an `isError` result keeping the raw API body and attaches
 (`AuthChallengeMeta` is that contract):
 
-- `_meta["mcp/www_authenticate"]` — the challenge, consumed by in-band hosts and by the filter on upgrade;
-- `_meta["com.infobip/auth-failure"]` (`{"status": n}`) — namespaced metadata per the MCP `_meta` key
-  grammar, telling the filter which transport status to write (the challenge string is identical for
-  `401` and `403`), otherwise ignorable client metadata. Both keys are server-composed, so neither
-  clients nor API error bodies can forge them.
+- `_meta["mcp/www_authenticate"]` — the single auth key: a status-faithful RFC 6750 challenge
+  (`error="invalid_token"` after a `401`, `error="insufficient_scope"` after a `403`, identical
+  instruction text), consumed by in-band hosts and by the filter on upgrade. It is server-composed,
+  so neither clients nor API error bodies can forge it.
 
 `PartialAuthChallengeFilter` (registered when the plane may be HTTP, never effective on the legacy SSE
 protocol) decides delivery per request: a buffered POST response carrying the marker on the effective
 `HTTP` plane is discarded and replaced by a transport `401`/`403` + `WWW-Authenticate` + error model —
-possible because `BufferingMcpResponse` keeps the real response uncommitted. Otherwise the response passes
+the status recovered from the challenge's `error` parameter (`AuthChallengeMeta` owns the mapping;
+parsing is confined to server-composed values by the structural marker check). Upgrade is possible
+because `BufferingMcpResponse` keeps the real response uncommitted. Otherwise the response passes
 through byte-for-byte as produced. Only POST exchanges are buffered; GET SSE streams are never
 touched. Delivery detection is structural on the server-composed marker only — never add response-body
 heuristics.

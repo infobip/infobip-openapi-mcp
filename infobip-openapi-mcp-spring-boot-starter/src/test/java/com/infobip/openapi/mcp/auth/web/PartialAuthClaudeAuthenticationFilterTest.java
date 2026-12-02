@@ -80,7 +80,9 @@ class PartialAuthClaudeAuthenticationFilterTest extends AuthenticationTestBase {
 
         // then
         then(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-        then(response.getHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE)).startsWith("Bearer resource_metadata=");
+        then(response.getHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE))
+                .startsWith("Bearer resource_metadata=")
+                .contains("error=\"invalid_token\"");
         then(response.getHeaders().getContentType().toString()).contains("application/json");
         then(response.getBody()).isEqualTo(UNAUTHORIZED_ERROR_MODEL_BODY);
         verifyNoAuthUrlCalls();

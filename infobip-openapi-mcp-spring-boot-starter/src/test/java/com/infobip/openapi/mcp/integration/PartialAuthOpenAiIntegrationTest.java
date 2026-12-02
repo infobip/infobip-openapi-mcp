@@ -96,15 +96,14 @@ class PartialAuthOpenAiIntegrationTest extends PartialAuthIntegrationTestBase {
             // Then
             then(result.isError()).isTrue();
             then(((McpSchema.TextContent) result.content().getFirst()).text()).isEqualTo("{\"apiError\":\"denied\"}");
-            then(result.meta()).containsKey("mcp/www_authenticate");
-            then(result.meta()).containsKey("com.infobip/auth-failure");
+            then(result.meta()).containsOnlyKeys("mcp/www_authenticate");
             var challenges = result.meta().get("mcp/www_authenticate");
             then(challenges).isInstanceOf(List.class);
             var challenge = (String) ((List<?>) challenges).getFirst();
             then(challenge)
                     .startsWith("Bearer resource_metadata=\"")
                     .contains("scope=\"required_scope\"")
-                    .contains("error=\"insufficient_scope\"")
+                    .contains("error=\"invalid_token\"")
                     .contains("error_description=\"You need to provide valid credentials to continue\"");
         }
     }

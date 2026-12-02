@@ -5,6 +5,7 @@ import static org.assertj.core.api.BDDAssertions.then;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 
 class AuthChallengeMetaTest {
@@ -12,14 +13,19 @@ class AuthChallengeMetaTest {
     private static final List<String> CHALLENGE = List.of("Bearer resource_metadata=\"https://api.example.com/x\"");
 
     @Test
-    void shouldBuildChallengeAndStatusMeta() {
-        then(AuthChallengeMeta.of(HttpStatusCode.valueOf(401), CHALLENGE))
-                .isEqualTo(
-                        Map.of("mcp/www_authenticate", CHALLENGE, "com.infobip/auth-failure", Map.of("status", 401)));
+    void shouldBuildChallengeOnlyMeta() {
+        then(AuthChallengeMeta.of(CHALLENGE)).isEqualTo(Map.of("mcp/www_authenticate", CHALLENGE));
+    }
 
-        then(AuthChallengeMeta.of(HttpStatusCode.valueOf(403), CHALLENGE))
-                .isEqualTo(
-                        Map.of("mcp/www_authenticate", CHALLENGE, "com.infobip/auth-failure", Map.of("status", 403)));
+    @Test
+    void shouldMapStatusesToChallengeErrorsAndBack() {
+        then(AuthChallengeMeta.challengeErrorFor(HttpStatusCode.valueOf(401))).isEqualTo("invalid_token");
+        then(AuthChallengeMeta.challengeErrorFor(HttpStatusCode.valueOf(403))).isEqualTo("insufficient_scope");
+
+        then(AuthChallengeMeta.statusForChallengeError("invalid_token")).contains(HttpStatus.UNAUTHORIZED);
+        then(AuthChallengeMeta.statusForChallengeError("insufficient_scope")).contains(HttpStatus.FORBIDDEN);
+        then(AuthChallengeMeta.statusForChallengeError("login_required")).isEmpty();
+        then(AuthChallengeMeta.statusForChallengeError(null)).isEmpty();
     }
 
     @Test

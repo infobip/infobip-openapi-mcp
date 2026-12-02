@@ -59,7 +59,7 @@ public class PartialAuthChallengeHandler {
         return McpSchema.CallToolResult.builder()
                 .content(List.of(new McpSchema.TextContent(apiErrorBody)))
                 .isError(true)
-                .meta(AuthChallengeMeta.of(statusCode, List.of(provider.buildWwwAuthenticateChallenge(servletRequest))))
+                .meta(AuthChallengeMeta.of(List.of(provider.buildWwwAuthenticateChallenge(servletRequest, statusCode))))
                 .build();
     }
 }

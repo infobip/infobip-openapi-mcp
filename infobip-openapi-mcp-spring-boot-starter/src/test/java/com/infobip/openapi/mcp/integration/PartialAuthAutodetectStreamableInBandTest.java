@@ -15,9 +15,9 @@ import org.springframework.test.context.TestPropertySource;
 
 /**
  * On the {@code auto} challenge plane with the STREAMABLE protocol, a client that no hint routes to the
- * HTTP plane receives the challenge in-band; the delivery filter strips the server-internal status key,
- * so the wire carries the unmodified result with its {@code mcp/www_authenticate} challenge and
- * {@code com.infobip/auth-failure} status entries.
+ * HTTP plane receives the challenge in-band: the response passes through byte-for-byte as produced,
+ * with the {@code mcp/www_authenticate} challenge carrying the status-faithful error parameter of the
+ * failed call (this test's API answers {@code 401}, so {@code invalid_token}).
  */
 @ActiveProfiles({"integration", "integration-security"})
 @TestPropertySource(
@@ -54,9 +54,9 @@ class PartialAuthAutodetectStreamableInBandTest extends PartialAuthIntegrationTe
 
             // Then
             then(result.isError()).isTrue();
-            then(result.meta()).containsOnlyKeys("mcp/www_authenticate", "com.infobip/auth-failure");
+            then(result.meta()).containsOnlyKeys("mcp/www_authenticate");
             var challenge = (String) ((List<?>) result.meta().get("mcp/www_authenticate")).getFirst();
-            then(challenge).startsWith("Bearer resource_metadata=\"");
+            then(challenge).startsWith("Bearer resource_metadata=\"").contains("error=\"invalid_token\"");
         }
     }
 }

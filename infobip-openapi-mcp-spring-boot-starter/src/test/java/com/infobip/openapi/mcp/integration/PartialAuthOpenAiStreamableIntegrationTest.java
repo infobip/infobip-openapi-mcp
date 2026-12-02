@@ -52,11 +52,10 @@ class PartialAuthOpenAiStreamableIntegrationTest extends PartialAuthIntegrationT
             // Then — the contrast case of the passthrough test now carries the login trigger
             then(result.isError()).isTrue();
             then(result.meta()).containsKey("mcp/www_authenticate");
-            then(result.meta()).containsKey("com.infobip/auth-failure");
             var challenge = (String) ((List<?>) result.meta().get("mcp/www_authenticate")).getFirst();
             then(challenge)
                     .startsWith("Bearer resource_metadata=\"")
-                    .contains("error=\"insufficient_scope\"")
+                    .contains("error=\"invalid_token\"")
                     .contains("error_description=\"You need to provide valid credentials to continue\"");
         }
     }

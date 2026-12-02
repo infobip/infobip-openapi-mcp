@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.infobip.openapi.mcp.McpRequestContext;
 import com.infobip.openapi.mcp.apps.DeclaredSchemaKind;
+import com.infobip.openapi.mcp.auth.AuthChallengeMeta;
 import com.infobip.openapi.mcp.auth.CredentialProvider;
 import com.infobip.openapi.mcp.auth.HttpServletRequestCredentialProvider;
 import com.infobip.openapi.mcp.auth.PartialAuthChallengeHandler;
@@ -55,6 +56,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.client.RestClient;
@@ -1321,9 +1323,11 @@ class ToolHandlerTest {
     @Nested
     class ApiAuthMetaAnnotation {
 
-        private static final String CHALLENGE =
-                "Bearer resource_metadata=\"https://api.example.com/.well-known/oauth-protected-resource\", "
-                        + "error=\"insufficient_scope\", error_description=\"You need to provide valid credentials to continue\"";
+        private static String challengeFor(HttpStatusCode status) {
+            return "Bearer resource_metadata=\"https://api.example.com/.well-known/oauth-protected-resource\", "
+                    + "error=\"" + AuthChallengeMeta.challengeErrorFor(status) + "\""
+                    + ", error_description=\"You need to provide valid credentials to continue\"";
+        }
 
         @Test
         void shouldAnnotateUnauthorizedResultWithChallenge() {
@@ -1334,11 +1338,7 @@ class ToolHandlerTest {
             then(result.isError()).isTrue();
             then(extractTextContent(result.content())).isEqualTo("{\"apiError\":\"denied\"}");
             then(result.meta())
-                    .isEqualTo(Map.of(
-                            "mcp/www_authenticate",
-                            List.of(CHALLENGE),
-                            "com.infobip/auth-failure",
-                            Map.of("status", 401)));
+                    .isEqualTo(Map.of("mcp/www_authenticate", List.of(challengeFor(HttpStatusCode.valueOf(401)))));
         }
 
         @Test
@@ -1349,11 +1349,7 @@ class ToolHandlerTest {
 
             then(result.isError()).isTrue();
             then(result.meta())
-                    .isEqualTo(Map.of(
-                            "mcp/www_authenticate",
-                            List.of(CHALLENGE),
-                            "com.infobip/auth-failure",
-                            Map.of("status", 403)));
+                    .isEqualTo(Map.of("mcp/www_authenticate", List.of(challengeFor(HttpStatusCode.valueOf(403)))));
         }
 
         @Test
@@ -1430,7 +1426,9 @@ class ToolHandlerTest {
 
         private WwwAuthenticateProvider challengeProvider() {
             var provider = mock(WwwAuthenticateProvider.class);
-            lenient().when(provider.buildWwwAuthenticateChallenge(any())).thenReturn(CHALLENGE);
+            lenient()
+                    .when(provider.buildWwwAuthenticateChallenge(any(), any()))
+                    .thenAnswer(invocation -> challengeFor(invocation.getArgument(1)));
             return provider;
         }
 

@@ -27,12 +27,17 @@ import tools.jackson.databind.ObjectMapper;
 @ExtendWith(MockitoExtension.class)
 class PartialAuthChallengeFilterTest {
 
-    private static final String CHALLENGE =
-            "Bearer resource_metadata=\"https://api.example.com/.well-known/oauth-protected-resource\"";
+    private static final String UNAUTHORIZED_CHALLENGE =
+            "Bearer resource_metadata=\"https://api.example.com/.well-known/oauth-protected-resource\", "
+                    + "error=\"invalid_token\", error_description=\"login required\"";
 
     private static final String SCOPE_ERROR_CHALLENGE =
             "Bearer resource_metadata=\"https://api.example.com/.well-known/oauth-protected-resource\", "
                     + "error=\"insufficient_scope\", error_description=\"login required\"";
+
+    private static final String FOREIGN_ERROR_CHALLENGE =
+            "Bearer resource_metadata=\"https://api.example.com/.well-known/oauth-protected-resource\", "
+                    + "error=\"login_required\", error_description=\"unknown to us\"";
 
     private static final String ERROR_MODEL = "{\"error\":\"Unauthorized\"}";
 
@@ -48,11 +53,12 @@ class PartialAuthChallengeFilterTest {
                 .willReturn(ERROR_MODEL);
 
         // When
-        claudeFilter().doFilter(request, response, chainWriting(jsonResult(401, CHALLENGE), "application/json"));
+        claudeFilter()
+                .doFilter(request, response, chainWriting(jsonResult(UNAUTHORIZED_CHALLENGE), "application/json"));
 
         // Then
         then(response.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED.value());
-        then(response.getHeader(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo(CHALLENGE);
+        then(response.getHeader(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo(UNAUTHORIZED_CHALLENGE);
         then(response.getContentAsString()).isEqualTo(ERROR_MODEL);
     }
 
@@ -65,8 +71,7 @@ class PartialAuthChallengeFilterTest {
                 .willReturn(ERROR_MODEL);
 
         // When
-        claudeFilter()
-                .doFilter(request, response, chainWriting(jsonResult(403, SCOPE_ERROR_CHALLENGE), "application/json"));
+        claudeFilter().doFilter(request, response, chainWriting(jsonResult(SCOPE_ERROR_CHALLENGE), "application/json"));
 
         // Then
         then(response.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
@@ -84,11 +89,11 @@ class PartialAuthChallengeFilterTest {
 
         // When
         autodetectFilter(List.of(), ChallengePlane.IN_META)
-                .doFilter(request, response, chainWriting(jsonResult(401, CHALLENGE), "application/json"));
+                .doFilter(request, response, chainWriting(jsonResult(UNAUTHORIZED_CHALLENGE), "application/json"));
 
         // Then
         then(response.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED.value());
-        then(response.getHeader(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo(CHALLENGE);
+        then(response.getHeader(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo(UNAUTHORIZED_CHALLENGE);
     }
 
     @Test
@@ -96,14 +101,31 @@ class PartialAuthChallengeFilterTest {
         // Given
         var request = post();
         var response = new MockHttpServletResponse();
+        var body = jsonResult(UNAUTHORIZED_CHALLENGE);
 
         // When
         autodetectFilter(List.of(), ChallengePlane.IN_META)
-                .doFilter(request, response, chainWriting(jsonResult(401, CHALLENGE), "application/json"));
+                .doFilter(request, response, chainWriting(body, "application/json"));
 
         // Then
         then(response.getStatus()).isEqualTo(HttpStatus.OK.value());
-        then(response.getContentAsString()).contains("mcp/www_authenticate").contains("com.infobip/auth-failure");
+        then(response.getContentAsString()).isEqualTo(body);
+        verifyNoInteractions(errorModelWriter);
+    }
+
+    @Test
+    void shouldNotUpgradeChallengeWithForeignErrorParameter() throws Exception {
+        // Given
+        var request = post();
+        var response = new MockHttpServletResponse();
+        var body = jsonResult(FOREIGN_ERROR_CHALLENGE);
+
+        // When
+        claudeFilter().doFilter(request, response, chainWriting(body, "application/json"));
+
+        // Then
+        then(response.getStatus()).isEqualTo(HttpStatus.OK.value());
+        then(response.getContentAsString()).isEqualTo(body);
         verifyNoInteractions(errorModelWriter);
     }
 
@@ -121,11 +143,12 @@ class PartialAuthChallengeFilterTest {
                         request,
                         response,
                         chainWriting(
-                                "event: message\ndata: " + jsonResult(401, CHALLENGE) + "\n\n", "text/event-stream"));
+                                "event: message\ndata: " + jsonResult(UNAUTHORIZED_CHALLENGE) + "\n\n",
+                                "text/event-stream"));
 
         // Then
         then(response.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED.value());
-        then(response.getHeader(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo(CHALLENGE);
+        then(response.getHeader(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo(UNAUTHORIZED_CHALLENGE);
         then(response.getContentAsString()).isEqualTo(ERROR_MODEL);
     }
 
@@ -134,7 +157,7 @@ class PartialAuthChallengeFilterTest {
         // Given
         var request = post();
         var response = new MockHttpServletResponse();
-        var sse = "event: message\ndata: " + jsonResult(401, CHALLENGE) + "\n\n";
+        var sse = "event: message\ndata: " + jsonResult(UNAUTHORIZED_CHALLENGE) + "\n\n";
 
         // When
         autodetectFilter(List.of(), ChallengePlane.IN_META)
@@ -142,10 +165,7 @@ class PartialAuthChallengeFilterTest {
 
         // Then
         then(response.getStatus()).isEqualTo(HttpStatus.OK.value());
-        then(response.getContentAsString())
-                .startsWith("event: message\ndata: {")
-                .contains("mcp/www_authenticate")
-                .contains("com.infobip/auth-failure");
+        then(response.getContentAsString()).isEqualTo(sse);
     }
 
     @Test
@@ -170,7 +190,8 @@ class PartialAuthChallengeFilterTest {
         var request = post();
         var response = new MockHttpServletResponse();
         var body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":"
-                + "\"com.infobip/auth-failure looks like this: {\\\"status\\\":401}\"}],\"isError\":true}}";
+                + "\"mcp/www_authenticate looks like this: [\\\"Bearer error=\\\\\\\"invalid_token\\\\\\\"\\\"]\"}]"
+                + ",\"isError\":true}}";
 
         // When
         claudeFilter().doFilter(request, response, chainWriting(body, "application/json"));
@@ -186,7 +207,7 @@ class PartialAuthChallengeFilterTest {
         // Given
         var request = post();
         var response = new MockHttpServletResponse();
-        var body = "[" + jsonResult(401, CHALLENGE) + "]";
+        var body = "[" + jsonResult(UNAUTHORIZED_CHALLENGE) + "]";
 
         // When
         claudeFilter().doFilter(request, response, chainWriting(body, "application/json"));
@@ -228,12 +249,12 @@ class PartialAuthChallengeFilterTest {
         return new MockHttpServletRequest("POST", "/mcp");
     }
 
-    private String jsonResult(int status, String challenge) {
+    private String jsonResult(String challenge) {
         var escapedChallenge = challenge.replace("\\", "\\\\").replace("\"", "\\\"");
         return ("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":"
                         + "\"{\\\"apiError\\\":\\\"denied\\\"}\"}],\"isError\":true,\"_meta\":{"
-                        + "\"mcp/www_authenticate\":[\"%s\"],\"com.infobip/auth-failure\":{\"status\":%d}}}}")
-                .formatted(escapedChallenge, status);
+                        + "\"mcp/www_authenticate\":[\"%s\"]}}}")
+                .formatted(escapedChallenge);
     }
 
     private FilterChain chainWriting(String body, String contentType) {
