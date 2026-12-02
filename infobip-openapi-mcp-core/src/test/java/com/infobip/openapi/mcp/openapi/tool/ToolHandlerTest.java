@@ -1323,7 +1323,7 @@ class ToolHandlerTest {
 
         private static final String CHALLENGE =
                 "Bearer resource_metadata=\"https://api.example.com/.well-known/oauth-protected-resource\", "
-                        + "error=\"insufficient_scope\", error_description=\"You need to login to continue\"";
+                        + "error=\"insufficient_scope\", error_description=\"You need to provide valid credentials to continue\"";
 
         @Test
         void shouldAnnotateUnauthorizedResultWithChallenge() {

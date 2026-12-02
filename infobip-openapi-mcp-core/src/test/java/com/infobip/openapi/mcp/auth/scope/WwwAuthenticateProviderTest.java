@@ -226,7 +226,7 @@ class WwwAuthenticateProviderTest {
         then(actualChallenge)
                 .isEqualTo("Bearer resource_metadata=\"https://api.example.com/.well-known/oauth-protected-resource\","
                         + " scope=\"zalo:manage\", error=\"insufficient_scope\","
-                        + " error_description=\"You need to login to continue\"");
+                        + " error_description=\"You need to provide valid credentials to continue\"");
     }
 
     @Test
@@ -244,7 +244,8 @@ class WwwAuthenticateProviderTest {
         // Then
         then(actualChallenge).doesNotContain("scope=");
         then(actualChallenge)
-                .endsWith(", error=\"insufficient_scope\", error_description=\"You need to login to continue\"");
+                .endsWith(
+                        ", error=\"insufficient_scope\", error_description=\"You need to provide valid credentials to continue\"");
     }
 
     @Test

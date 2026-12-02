@@ -105,7 +105,7 @@ class PartialAuthOpenAiIntegrationTest extends PartialAuthIntegrationTestBase {
                     .startsWith("Bearer resource_metadata=\"")
                     .contains("scope=\"required_scope\"")
                     .contains("error=\"insufficient_scope\"")
-                    .contains("error_description=\"You need to login to continue\"");
+                    .contains("error_description=\"You need to provide valid credentials to continue\"");
         }
     }
 
