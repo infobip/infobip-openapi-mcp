@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `http`: a transport `401`/`403` with `WWW-Authenticate`, delivered whenever the response can still be rewritten
     (STATELESS and STREAMABLE protocols).
   - `in-meta`: the tool result stays an `isError` result carrying the API's error body plus the RFC 6750 challenge
-    under `_meta["mcp/www_authenticate"]`, and each tool advertises its authentication options through
+    under `_meta["mcp/www_authenticate"]` and the failed call's status under the vendor-namespaced
+    `_meta["com.infobip/auth-failure"]`, and each tool advertises its authentication options through
     `_meta.securitySchemes` in `tools/list`, resolved per operation from the specification's own security
     declarations (`noauth` where the operation is declared public, `oauth2` carrying the operation's scopes plus
     mandatory scopes where it references an OAuth2 or OpenID Connect scheme); works on every HTTP transport.

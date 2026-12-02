@@ -92,7 +92,7 @@ class PartialAuthChallengeFilterTest {
     }
 
     @Test
-    void shouldStripInternalStatusKeyForInMetaPlane() throws Exception {
+    void shouldPassMarkerThroughUntouchedForInMetaPlane() throws Exception {
         // Given
         var request = post();
         var response = new MockHttpServletResponse();
@@ -103,7 +103,7 @@ class PartialAuthChallengeFilterTest {
 
         // Then
         then(response.getStatus()).isEqualTo(HttpStatus.OK.value());
-        then(response.getContentAsString()).contains("mcp/www_authenticate").doesNotContain("x-infobip/auth-failure");
+        then(response.getContentAsString()).contains("mcp/www_authenticate").contains("com.infobip/auth-failure");
         verifyNoInteractions(errorModelWriter);
     }
 
@@ -130,7 +130,7 @@ class PartialAuthChallengeFilterTest {
     }
 
     @Test
-    void shouldStripInternalStatusKeyFromSseFramedResponseInMetaPlane() throws Exception {
+    void shouldPassMarkerThroughUntouchedOnSseFramedResponseInMetaPlane() throws Exception {
         // Given
         var request = post();
         var response = new MockHttpServletResponse();
@@ -145,7 +145,7 @@ class PartialAuthChallengeFilterTest {
         then(response.getContentAsString())
                 .startsWith("event: message\ndata: {")
                 .contains("mcp/www_authenticate")
-                .doesNotContain("x-infobip/auth-failure");
+                .contains("com.infobip/auth-failure");
     }
 
     @Test
@@ -170,7 +170,7 @@ class PartialAuthChallengeFilterTest {
         var request = post();
         var response = new MockHttpServletResponse();
         var body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":"
-                + "\"x-infobip/auth-failure looks like this: {\\\"status\\\":401}\"}],\"isError\":true}}";
+                + "\"com.infobip/auth-failure looks like this: {\\\"status\\\":401}\"}],\"isError\":true}}";
 
         // When
         claudeFilter().doFilter(request, response, chainWriting(body, "application/json"));
@@ -232,7 +232,7 @@ class PartialAuthChallengeFilterTest {
         var escapedChallenge = challenge.replace("\\", "\\\\").replace("\"", "\\\"");
         return ("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":"
                         + "\"{\\\"apiError\\\":\\\"denied\\\"}\"}],\"isError\":true,\"_meta\":{"
-                        + "\"mcp/www_authenticate\":[\"%s\"],\"x-infobip/auth-failure\":{\"status\":%d}}}}")
+                        + "\"mcp/www_authenticate\":[\"%s\"],\"com.infobip/auth-failure\":{\"status\":%d}}}}")
                 .formatted(escapedChallenge, status);
     }
 

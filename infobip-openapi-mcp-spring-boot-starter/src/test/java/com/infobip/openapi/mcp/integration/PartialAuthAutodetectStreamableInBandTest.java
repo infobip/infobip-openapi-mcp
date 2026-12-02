@@ -16,7 +16,8 @@ import org.springframework.test.context.TestPropertySource;
 /**
  * On the {@code auto} challenge plane with the STREAMABLE protocol, a client that no hint routes to the
  * HTTP plane receives the challenge in-band; the delivery filter strips the server-internal status key,
- * so the wire carries only the client-facing {@code mcp/www_authenticate} entry.
+ * so the wire carries the unmodified result with its {@code mcp/www_authenticate} challenge and
+ * {@code com.infobip/auth-failure} status entries.
  */
 @ActiveProfiles({"integration", "integration-security"})
 @TestPropertySource(
@@ -33,7 +34,7 @@ import org.springframework.test.context.TestPropertySource;
 class PartialAuthAutodetectStreamableInBandTest extends PartialAuthIntegrationTestBase {
 
     @Test
-    void shouldDeliverChallengeInBandWithClientFacingKeysOnly() {
+    void shouldDeliverChallengeInBandWithChallengeAndStatusEntries() {
         // Given
         givenOpenAPISpecification("/openapi/base.json");
         getStaticWireMockServer()
@@ -53,7 +54,7 @@ class PartialAuthAutodetectStreamableInBandTest extends PartialAuthIntegrationTe
 
             // Then
             then(result.isError()).isTrue();
-            then(result.meta()).containsOnlyKeys("mcp/www_authenticate");
+            then(result.meta()).containsOnlyKeys("mcp/www_authenticate", "com.infobip/auth-failure");
             var challenge = (String) ((List<?>) result.meta().get("mcp/www_authenticate")).getFirst();
             then(challenge).startsWith("Bearer resource_metadata=\"");
         }

@@ -9,11 +9,9 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
@@ -25,15 +23,14 @@ import org.springframework.http.MediaType;
 import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Delivers the partial-authentication challenge that {@link com.infobip.openapi.mcp.auth.PartialAuthChallengeHandler}
  * attaches to tool results: when the buffered response carries an {@link AuthChallengeMeta} marker
  * and the effective plane for this request is {@link ChallengePlane#HTTP}, the body is discarded and an
  * HTTP {@code 401}/{@code 403} authentication challenge is written instead — possible because the buffered
- * real response is still uncommitted. In every other case the response is emitted as produced, with the
- * server-internal status key stripped so only the client-facing challenge keys reach the client.
+ * real response is still uncommitted. In every other case the response passes through byte-for-byte as
+ * produced; the marker is public namespaced metadata and needs no rewriting on any path.
  *
  * <p>Only {@code POST} exchanges are inspected: GET SSE streams are long-lived and must never be buffered.
  * Detection is structural (the server-composed result {@code _meta} marker), never heuristic matching of
@@ -89,8 +86,7 @@ public class PartialAuthChallengeFilter extends OncePerRequestFilter {
             return;
         }
 
-        var emittedBody = challenge.isPresent() ? stripStatusKey(body, sse) : body;
-        emit(buffered, response, emittedBody, emittedBody != body);
+        emit(buffered, response, body);
     }
 
     private ChallengePlane effectivePlane(HttpServletRequest request) {
@@ -111,8 +107,7 @@ public class PartialAuthChallengeFilter extends OncePerRequestFilter {
                         errorModelWriter.writeErrorModelAsJson(HttpStatus.valueOf(challenge.status()), request, null));
     }
 
-    private void emit(BufferingMcpResponse buffered, HttpServletResponse response, byte[] body, boolean bodyReplaced)
-            throws IOException {
+    private void emit(BufferingMcpResponse buffered, HttpServletResponse response, byte[] body) throws IOException {
         response.setStatus(buffered.getStatus());
         var contentType = buffered.getContentType();
         if (contentType != null) {
@@ -122,8 +117,7 @@ public class PartialAuthChallengeFilter extends OncePerRequestFilter {
             response.setCharacterEncoding(buffered.getCharacterEncoding());
         }
         buffered.getHeadersSnapshot().forEach((name, values) -> {
-            if (HttpHeaders.CONTENT_TYPE.equalsIgnoreCase(name)
-                    || (bodyReplaced && HttpHeaders.CONTENT_LENGTH.equalsIgnoreCase(name))) {
+            if (HttpHeaders.CONTENT_TYPE.equalsIgnoreCase(name)) {
                 return;
             }
             response.setHeader(name, values.getFirst());
@@ -164,7 +158,7 @@ public class PartialAuthChallengeFilter extends OncePerRequestFilter {
 
     /**
      * Structural marker check on one JSON document: a JSON-RPC response object whose {@code result._meta}
-     * carries the server-internal status entry; anything that fails to parse or is not an object is not ours.
+     * carries the namespaced status entry; anything that fails to parse or is not an object is not ours.
      */
     private Optional<Challenge> parseChallenge(String json) {
         var meta = parseMeta(json);
@@ -191,51 +185,6 @@ public class PartialAuthChallengeFilter extends OncePerRequestFilter {
     private boolean isSse(BufferingMcpResponse buffered) {
         var contentType = buffered.getContentType();
         return contentType != null && contentType.contains(MediaType.TEXT_EVENT_STREAM_VALUE);
-    }
-
-    private byte[] stripStatusKey(byte[] body, boolean sse) {
-        var text = new String(body, StandardCharsets.UTF_8);
-        if (!sse) {
-            return stripFromLine(text).getBytes(StandardCharsets.UTF_8);
-        }
-        var lines = Arrays.stream(text.split("\n", -1))
-                .map(line -> line.contains(AuthChallengeMeta.STATUS_KEY) ? stripFromLine(line) : line)
-                .toList();
-        return String.join("\n", lines).getBytes(StandardCharsets.UTF_8);
-    }
-
-    /**
-     * Removes the internal status entry from a JSON-RPC result line, preserving the line's framing
-     * (JSON-RPC envelope or {@code data:} prefix); returns the line unchanged when it is not ours.
-     */
-    private String stripFromLine(String line) {
-        var index = line.indexOf('{');
-        if (index < 0) {
-            return line;
-        }
-        var prefix = line.substring(0, index);
-        var payload = line.substring(index).strip();
-        try {
-            var root = objectMapper.readTree(payload);
-            if (!root.isObject()) {
-                return line;
-            }
-            if (!(root.path(RESULT).path(META) instanceof ObjectNode meta)
-                    || meta.remove(AuthChallengeMeta.STATUS_KEY) == null) {
-                return line;
-            }
-            return prefix + new String(writeJson(root), StandardCharsets.UTF_8);
-        } catch (RuntimeException exception) {
-            LOGGER.debug(
-                    "Failed to strip auth marker from response line, emitting original: {}", exception.getMessage());
-            return line;
-        }
-    }
-
-    private byte[] writeJson(Object value) {
-        var out = new ByteArrayOutputStream();
-        objectMapper.writeValue(out, value);
-        return out.toByteArray();
     }
 
     private record Challenge(int status, List<String> wwwAuthenticate) {}

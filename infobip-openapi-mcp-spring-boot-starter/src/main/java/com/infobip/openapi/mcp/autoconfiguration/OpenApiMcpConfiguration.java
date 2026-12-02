@@ -59,7 +59,6 @@ import java.util.Optional;
 import java.util.function.Function;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerAutoConfiguration;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
-import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties.ServerProtocol;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerSseProperties;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.BeanCreationNotAllowedException;
@@ -207,13 +206,10 @@ class OpenApiMcpConfiguration {
             CredentialProvider credentialProvider,
             ProgressUpdateProvider progressUpdateProvider,
             Optional<AuthProperties> authProperties,
-            Optional<WwwAuthenticateProvider> wwwAuthenticateProvider,
-            Optional<McpServerProperties> mcpServerProperties) {
+            Optional<WwwAuthenticateProvider> wwwAuthenticateProvider) {
         var partialAuthHandler = authProperties
                 .filter(AuthProperties::partial)
-                .map(p -> new PartialAuthChallengeHandler(
-                        p.isHttpChallengeCapable() && httpChallengePlanePossible(mcpServerProperties),
-                        wwwAuthenticateProvider));
+                .map(p -> new PartialAuthChallengeHandler(wwwAuthenticateProvider));
         return new ToolHandler(
                 restClient,
                 errorModelWriter,
@@ -223,17 +219,6 @@ class OpenApiMcpConfiguration {
                 credentialProvider,
                 progressUpdateProvider,
                 partialAuthHandler);
-    }
-
-    /**
-     * The server-internal status key only makes sense where the delivery filter can see and strip the
-     * response: the legacy SSE protocol carries tool results on a long-lived stream that is never
-     * buffered, so attaching it there would only leak it to the wire.
-     */
-    private static boolean httpChallengePlanePossible(Optional<McpServerProperties> mcpServerProperties) {
-        return mcpServerProperties
-                .map(serverProperties -> serverProperties.getProtocol() != ServerProtocol.SSE)
-                .orElse(false);
     }
 
     @Bean

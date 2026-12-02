@@ -97,7 +97,7 @@ class PartialAuthOpenAiIntegrationTest extends PartialAuthIntegrationTestBase {
             then(result.isError()).isTrue();
             then(((McpSchema.TextContent) result.content().getFirst()).text()).isEqualTo("{\"apiError\":\"denied\"}");
             then(result.meta()).containsKey("mcp/www_authenticate");
-            then(result.meta()).doesNotContainKey("x-infobip/auth-failure");
+            then(result.meta()).containsKey("com.infobip/auth-failure");
             var challenges = result.meta().get("mcp/www_authenticate");
             then(challenges).isInstanceOf(List.class);
             var challenge = (String) ((List<?>) challenges).getFirst();

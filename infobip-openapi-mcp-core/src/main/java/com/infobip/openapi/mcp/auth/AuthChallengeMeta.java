@@ -12,11 +12,13 @@ import org.springframework.http.HttpStatusCode;
  * with, as {@code _meta} entries on an {@code isError} {@link io.modelcontextprotocol.spec.McpSchema.CallToolResult}.
  *
  * <ul>
- *   <li>{@link #CLIENT_KEY} — client-facing {@code WWW-Authenticate} header values, consumed by
- *       in-band clients and by the partial-authentication delivery filter when it upgrades the
- *       response to an HTTP challenge.
- *   <li>{@link #STATUS_KEY} — server-internal authorization status ({@code {"status": n}}), attached
- *       only in HTTP-challenge-capable modes and always stripped before a body reaches a client.
+ *   <li>{@link #CLIENT_KEY} — {@code WWW-Authenticate} header values, consumed by in-band clients
+ *       and by the partial-authentication delivery filter when it upgrades the response to an HTTP
+ *       challenge.
+ *   <li>{@link #STATUS_KEY} — the status of the failed backing-API call ({@code {"status": n}}) as
+ *       server-namespaced metadata, per the {@code _meta} key grammar of the MCP specification. It
+ *       tells the delivery filter which transport status to write - the challenge string itself is
+ *       identical for {@code 401} and {@code 403} - and is otherwise ignorable client metadata.
  * </ul>
  *
  * <p>The marker is server-composed: API error bodies land in {@code content[].text} and clients
@@ -26,21 +28,15 @@ import org.springframework.http.HttpStatusCode;
 public final class AuthChallengeMeta {
 
     public static final String CLIENT_KEY = "mcp/www_authenticate";
-    public static final String STATUS_KEY = "x-infobip/auth-failure";
+    public static final String STATUS_KEY = "com.infobip/auth-failure";
 
     private AuthChallengeMeta() {}
 
-    /**
-     * The {@code _meta} map for an annotated tool result; the internal status entry is included
-     * only when {@code includeStatusKey} (HTTP-challenge-capable mode).
-     */
-    public static Map<String, Object> of(
-            HttpStatusCode status, List<String> wwwAuthenticate, boolean includeStatusKey) {
+    /** The {@code _meta} map for an annotated tool result: challenge plus status entry. */
+    public static Map<String, Object> of(HttpStatusCode status, List<String> wwwAuthenticate) {
         var meta = new LinkedHashMap<String, Object>();
         meta.put(CLIENT_KEY, List.copyOf(wwwAuthenticate));
-        if (includeStatusKey) {
-            meta.put(STATUS_KEY, Map.of("status", status.value()));
-        }
+        meta.put(STATUS_KEY, Map.of("status", status.value()));
         return Map.copyOf(meta);
     }
 
