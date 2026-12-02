@@ -12,18 +12,14 @@ class AuthChallengeMetaTest {
     private static final List<String> CHALLENGE = List.of("Bearer resource_metadata=\"https://api.example.com/x\"");
 
     @Test
-    void shouldBuildClientFacingMetaWithoutStatusKey() {
-        then(AuthChallengeMeta.of(HttpStatusCode.valueOf(401), CHALLENGE, false))
-                .isEqualTo(Map.of("mcp/www_authenticate", CHALLENGE));
-    }
+    void shouldBuildChallengeAndStatusMeta() {
+        then(AuthChallengeMeta.of(HttpStatusCode.valueOf(401), CHALLENGE))
+                .isEqualTo(
+                        Map.of("mcp/www_authenticate", CHALLENGE, "com.infobip/auth-failure", Map.of("status", 401)));
 
-    @Test
-    void shouldIncludeInternalStatusKeyWhenRequested() {
-        then(AuthChallengeMeta.of(HttpStatusCode.valueOf(401), CHALLENGE, true))
-                .isEqualTo(Map.of("mcp/www_authenticate", CHALLENGE, "x-infobip/auth-failure", Map.of("status", 401)));
-
-        then(AuthChallengeMeta.of(HttpStatusCode.valueOf(403), CHALLENGE, true))
-                .isEqualTo(Map.of("mcp/www_authenticate", CHALLENGE, "x-infobip/auth-failure", Map.of("status", 403)));
+        then(AuthChallengeMeta.of(HttpStatusCode.valueOf(403), CHALLENGE))
+                .isEqualTo(
+                        Map.of("mcp/www_authenticate", CHALLENGE, "com.infobip/auth-failure", Map.of("status", 403)));
     }
 
     @Test

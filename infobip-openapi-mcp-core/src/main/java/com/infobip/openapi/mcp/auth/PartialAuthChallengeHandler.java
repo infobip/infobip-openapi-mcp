@@ -21,12 +21,9 @@ public class PartialAuthChallengeHandler {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(PartialAuthChallengeHandler.class);
 
-    private final boolean includeStatusKey;
     private final Optional<WwwAuthenticateProvider> wwwAuthenticateProvider;
 
-    public PartialAuthChallengeHandler(
-            boolean includeStatusKey, Optional<WwwAuthenticateProvider> wwwAuthenticateProvider) {
-        this.includeStatusKey = includeStatusKey;
+    public PartialAuthChallengeHandler(Optional<WwwAuthenticateProvider> wwwAuthenticateProvider) {
         this.wwwAuthenticateProvider = wwwAuthenticateProvider;
         if (wwwAuthenticateProvider.isEmpty()) {
             LOGGER.warn("Partial authentication is enabled but no WwwAuthenticateProvider is available;"
@@ -62,8 +59,7 @@ public class PartialAuthChallengeHandler {
         return McpSchema.CallToolResult.builder()
                 .content(List.of(new McpSchema.TextContent(apiErrorBody)))
                 .isError(true)
-                .meta(AuthChallengeMeta.of(
-                        statusCode, List.of(provider.buildWwwAuthenticateChallenge(servletRequest)), includeStatusKey))
+                .meta(AuthChallengeMeta.of(statusCode, List.of(provider.buildWwwAuthenticateChallenge(servletRequest))))
                 .build();
     }
 }

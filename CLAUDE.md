@@ -171,20 +171,21 @@ API error status passes through as a plain `isError` result. Detection lives exc
 (`Optional` collaborator), which always returns an `isError` result keeping the raw API body and attaches
 (`AuthChallengeMeta` is that contract):
 
-- `_meta["mcp/www_authenticate"]` — the challenge, always the only client-visible auth key;
-- `_meta["x-infobip/auth-failure"]` (`{"status": n}`) — internal upgrade marker, attached only when HTTP
-  delivery is possible, and stripped before any body reaches a client. It is server-composed, so neither
-  clients nor API response bodies can forge it.
+- `_meta["mcp/www_authenticate"]` — the challenge, consumed by in-band hosts and by the filter on upgrade;
+- `_meta["com.infobip/auth-failure"]` (`{"status": n}`) — namespaced metadata per the MCP `_meta` key
+  grammar, telling the filter which transport status to write (the challenge string is identical for
+  `401` and `403`), otherwise ignorable client metadata. Both keys are server-composed, so neither
+  clients nor API error bodies can forge them.
 
 `PartialAuthChallengeFilter` (registered when the plane may be HTTP, never effective on the legacy SSE
 protocol) decides delivery per request: a buffered POST response carrying the marker on the effective
 `HTTP` plane is discarded and replaced by a transport `401`/`403` + `WWW-Authenticate` + error model —
-possible because `BufferingMcpResponse` keeps the real response uncommitted. Otherwise the body is emitted
-as produced, with the internal key stripped. Only POST exchanges are buffered; GET SSE streams are never
+possible because `BufferingMcpResponse` keeps the real response uncommitted. Otherwise the response passes
+through byte-for-byte as produced. Only POST exchanges are buffered; GET SSE streams are never
 touched. Delivery detection is structural on the server-composed marker only — never add response-body
 heuristics.
 
-On the `in-meta` plane no filter is registered: same attach path, no wrapping, buffering, or internal key.
+On the `in-meta` plane no filter is registered: same attach path, no wrapping or buffering at all.
 `ToolRegistry.composeToolMeta` emits `_meta.securitySchemes` (`noauth` + `oauth2` with discovered scopes)
 whenever the in-band plane is possible; it is the single composition point and must keep merging MCP Apps
 keys with auth keys — do not move auth vocabulary into `AppMeta`.

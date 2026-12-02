@@ -1329,48 +1329,30 @@ class ToolHandlerTest {
         void shouldAnnotateUnauthorizedResultWithChallenge() {
             var request = new MockHttpServletRequest();
 
-            var result = callApiReturning(401, request, true, false, Optional.of(challengeProvider()));
+            var result = callApiReturning(401, request, true, Optional.of(challengeProvider()));
 
             then(result.isError()).isTrue();
             then(extractTextContent(result.content())).isEqualTo("{\"apiError\":\"denied\"}");
-            then(result.meta()).isEqualTo(Map.of("mcp/www_authenticate", List.of(CHALLENGE)));
+            then(result.meta())
+                    .isEqualTo(Map.of(
+                            "mcp/www_authenticate",
+                            List.of(CHALLENGE),
+                            "com.infobip/auth-failure",
+                            Map.of("status", 401)));
         }
 
         @Test
         void shouldAnnotateForbiddenResultWithChallenge() {
             var request = new MockHttpServletRequest();
 
-            var result = callApiReturning(403, request, true, false, Optional.of(challengeProvider()));
+            var result = callApiReturning(403, request, true, Optional.of(challengeProvider()));
 
             then(result.isError()).isTrue();
-            then(result.meta()).isEqualTo(Map.of("mcp/www_authenticate", List.of(CHALLENGE)));
-        }
-
-        @Test
-        void shouldIncludeInternalStatusKeyForUnauthorizedInHttpCapableMode() {
-            var request = new MockHttpServletRequest();
-
-            var result = callApiReturning(401, request, true, true, Optional.of(challengeProvider()));
-
             then(result.meta())
                     .isEqualTo(Map.of(
                             "mcp/www_authenticate",
                             List.of(CHALLENGE),
-                            "x-infobip/auth-failure",
-                            Map.of("status", 401)));
-        }
-
-        @Test
-        void shouldIncludeInternalStatusKeyForForbiddenInHttpCapableMode() {
-            var request = new MockHttpServletRequest();
-
-            var result = callApiReturning(403, request, true, true, Optional.of(challengeProvider()));
-
-            then(result.meta())
-                    .isEqualTo(Map.of(
-                            "mcp/www_authenticate",
-                            List.of(CHALLENGE),
-                            "x-infobip/auth-failure",
+                            "com.infobip/auth-failure",
                             Map.of("status", 403)));
         }
 
@@ -1381,7 +1363,7 @@ class ToolHandlerTest {
             };
             var request = new MockHttpServletRequest();
 
-            var result = annotatingToolHandler(failingCredentialProvider, true, true, Optional.of(challengeProvider()))
+            var result = annotatingToolHandler(failingCredentialProvider, true, Optional.of(challengeProvider()))
                     .handleToolCall(
                             authAnnotatedOperation(), DecomposedRequestData.empty(), createTestContext(request));
 
@@ -1394,7 +1376,7 @@ class ToolHandlerTest {
         void shouldNotAnnotateNonAuthorizationErrors() {
             var request = new MockHttpServletRequest();
 
-            var result = callApiReturning(500, request, true, false, Optional.of(challengeProvider()));
+            var result = callApiReturning(500, request, true, Optional.of(challengeProvider()));
 
             then(result.isError()).isTrue();
             then(result.meta()).isNull();
@@ -1404,7 +1386,7 @@ class ToolHandlerTest {
         void shouldNotAnnotateWhenAnnotationIsDisabled() {
             var request = new MockHttpServletRequest();
 
-            var result = callApiReturning(401, request, false, false, Optional.of(challengeProvider()));
+            var result = callApiReturning(401, request, false, Optional.of(challengeProvider()));
 
             then(result.isError()).isTrue();
             then(result.meta()).isNull();
@@ -1414,7 +1396,7 @@ class ToolHandlerTest {
         void shouldNotAnnotateWithoutChallengeProvider() {
             var request = new MockHttpServletRequest();
 
-            var result = callApiReturning(401, request, true, false, Optional.empty());
+            var result = callApiReturning(401, request, true, Optional.empty());
 
             then(result.isError()).isTrue();
             then(result.meta()).isNull();
@@ -1422,7 +1404,7 @@ class ToolHandlerTest {
 
         @Test
         void shouldNotAnnotateWhenRequestIsNotAvailableInContext() {
-            var result = callApiReturning(401, null, true, false, Optional.of(challengeProvider()));
+            var result = callApiReturning(401, null, true, Optional.of(challengeProvider()));
 
             then(result.isError()).isTrue();
             then(result.meta()).isNull();
@@ -1432,17 +1414,13 @@ class ToolHandlerTest {
                 int status,
                 MockHttpServletRequest request,
                 boolean annotateApiAuthErrors,
-                boolean includeStatusKey,
                 Optional<WwwAuthenticateProvider> wwwAuthenticateProvider) {
             wireMockServer.stubFor(get(urlPathEqualTo("/auth-annotated"))
                     .willReturn(aResponse().withStatus(status).withBody("{\"apiError\":\"denied\"}")));
 
             var context = request != null ? createTestContext(request) : createTestContext();
             return annotatingToolHandler(
-                            new HttpServletRequestCredentialProvider(),
-                            annotateApiAuthErrors,
-                            includeStatusKey,
-                            wwwAuthenticateProvider)
+                            new HttpServletRequestCredentialProvider(), annotateApiAuthErrors, wwwAuthenticateProvider)
                     .handleToolCall(authAnnotatedOperation(), DecomposedRequestData.empty(), context);
         }
 
@@ -1459,13 +1437,12 @@ class ToolHandlerTest {
         private ToolHandler annotatingToolHandler(
                 CredentialProvider credentialProvider,
                 boolean annotateApiAuthErrors,
-                boolean includeStatusKey,
                 Optional<WwwAuthenticateProvider> wwwAuthenticateProvider) {
             var restClient = DownstreamApiRestClients.builder(
                             "http://localhost:" + wireMockServer.port(), Duration.ofSeconds(2), Duration.ofSeconds(2))
                     .build();
             var partialAuthHandler = annotateApiAuthErrors
-                    ? Optional.of(new PartialAuthChallengeHandler(includeStatusKey, wwwAuthenticateProvider))
+                    ? Optional.of(new PartialAuthChallengeHandler(wwwAuthenticateProvider))
                     : Optional.<PartialAuthChallengeHandler>empty();
             return new ToolHandler(
                     restClient,

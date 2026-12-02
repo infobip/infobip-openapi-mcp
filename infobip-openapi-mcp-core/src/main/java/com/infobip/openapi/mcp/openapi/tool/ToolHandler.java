@@ -179,9 +179,9 @@ public class ToolHandler {
 
     /**
      * Partial-authentication constructor: on an API authorization failure the handler always annotates the
-     * result in-band with the authentication challenge (plus the server-internal status entry in
-     * HTTP-challenge-capable modes, which {@code PartialAuthChallengeFilter} may still upgrade into a
-     * transport challenge); empty without partial authentication.
+     * result in-band with the authentication challenge and the namespaced status entry, which
+     * {@code PartialAuthChallengeFilter} may upgrade into a transport challenge on HTTP-capable planes;
+     * empty without partial authentication.
      */
     public ToolHandler(
             RestClient restClient,

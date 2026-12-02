@@ -320,8 +320,8 @@ With `challenge-plane: http`:
 The challenge is composed onto the tool result and upgraded to the HTTP plane by the framework's delivery filter while
 the response is still uncommitted; this works on the STATELESS and on the STREAMABLE transport protocol alike. Where
 an upgrade is impossible — exchanges whose response was already committed, such as legacy SSE `202` deliveries — the
-tool result instead carries the challenge in its `_meta` as `mcp/www_authenticate`, so the client can still discover
-the login entry point. Enabling OAuth (`infobip.openapi.mcp.security.auth.oauth.enabled`) alongside the HTTP plane is
+tool result instead carries the challenge in its `_meta` as `mcp/www_authenticate` (alongside the failed call's
+status as `com.infobip/auth-failure`), so the client can still discover the login entry point. Enabling OAuth (`infobip.openapi.mcp.security.auth.oauth.enabled`) alongside the HTTP plane is
 recommended so the generated challenges point clients at the authorization server.
 
 #### Mixed authentication
@@ -333,7 +333,8 @@ upfront, `auth-url` is never consulted, and public operations work for anonymous
 in-band, on the tool result:
 
 - When the API rejects a tool call (see the status list above), the result stays an MCP-level error (`isError`) with
-  the API's own error body, carrying the challenge as `_meta["mcp/www_authenticate"]`.
+  the API's own error body, carrying the challenge as `_meta["mcp/www_authenticate"]` and the failed call's status as
+  `_meta["com.infobip/auth-failure"]` (vendor-namespaced metadata, safely ignorable by clients).
 - Each tool advertises its authentication options via `_meta.securitySchemes` in `tools/list`, resolved per operation
   from the specification's own security declarations: the `noauth` option is offered for operations the spec permits
   anonymous calls to (a silent or empty security requirement), while `oauth2` is offered for operations referencing an
