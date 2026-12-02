@@ -103,13 +103,6 @@ public class InitialAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
-        if (authProperties.partial()) {
-            // Partial authentication never gates credentials here; challenges are delivered by
-            // PartialAuthChallengeFilter from the tool result body.
-            filterChain.doFilter(request, response);
-            return;
-        }
-
         var context = contextFactory.forServletFilter(request);
         String authHeader;
         try {

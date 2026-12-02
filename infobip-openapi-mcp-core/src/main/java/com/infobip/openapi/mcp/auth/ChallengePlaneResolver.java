@@ -4,7 +4,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,7 +35,7 @@ public class ChallengePlaneResolver {
         clientHints.stream().map(ChallengePlaneResolver::compile).forEach(this.hints::add);
         this.hints.addAll(KNOWN_CLIENTS);
         this.defaultChallengePlane = defaultChallengePlane;
-        LOGGER.debug(
+        LOGGER.info(
                 "Challenge plane resolver for the AUTO plane: {} configured hints, {} known clients, default {}",
                 clientHints.size(),
                 KNOWN_CLIENTS.size(),
@@ -57,19 +56,15 @@ public class ChallengePlaneResolver {
     }
 
     private static CompiledHint compile(AuthProperties.ChallengeHint hint) {
-        return new CompiledHint(compile("client-hint", hint.userAgentPattern()), hint.plane());
+        return new CompiledHint(compile("challenge hint", hint.userAgentPattern()), hint.plane());
     }
 
     private static @Nullable Pattern compile(String source, @Nullable String regex) {
         if (regex == null || regex.isBlank()) {
             return null;
         }
-        try {
-            return Pattern.compile(regex, Pattern.CASE_INSENSITIVE);
-        } catch (PatternSyntaxException exception) {
-            throw new IllegalArgumentException(
-                    "Invalid regular expression in %s user-agent-pattern: '%s'".formatted(source, regex), exception);
-        }
+        // property binding compiles the configured hints already; this covers programmatically built resolvers
+        return AuthProperties.ChallengeHint.compileUserAgentPattern(source + " user-agent-pattern", regex);
     }
 
     private record CompiledHint(@Nullable Pattern userAgent, ChallengePlane plane) {
