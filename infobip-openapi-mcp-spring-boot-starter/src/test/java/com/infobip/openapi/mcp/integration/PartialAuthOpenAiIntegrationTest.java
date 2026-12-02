@@ -14,7 +14,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
 /**
- * The {@code PARTIAL_AUTH_OPENAI_COMPATIBLE} contract through a real MCP client on the stateless transport: an
+ * The {@code challenge-plane: in-meta} contract through a real MCP client on the stateless transport: an
  * anonymous client lists tools whose {@code _meta} advertises per-operation {@code securitySchemes}
  * resolved from the specification's own security declarations, and a tool call the backing API
  * answered with {@code 401} stays an MCP-level {@code isError} result — no HTTP challenge anywhere —
@@ -23,7 +23,8 @@ import org.springframework.test.context.TestPropertySource;
 @ActiveProfiles({"integration", "integration-security"})
 @TestPropertySource(
         properties = {
-            "infobip.openapi.mcp.security.auth.mode=PARTIAL_AUTH_OPENAI_COMPATIBLE",
+            "infobip.openapi.mcp.security.auth.partial=true",
+            "infobip.openapi.mcp.security.auth.challenge-plane=in-meta",
             "infobip.openapi.mcp.security.auth.oauth.www-authenticate.url-source=api_base_url",
             "infobip.openapi.mcp.security.auth.oauth.www-authenticate.include-mcp-endpoint=false",
             "spring.ai.mcp.server.protocol = stateless"
@@ -96,6 +97,7 @@ class PartialAuthOpenAiIntegrationTest extends PartialAuthIntegrationTestBase {
             then(result.isError()).isTrue();
             then(((McpSchema.TextContent) result.content().getFirst()).text()).isEqualTo("{\"apiError\":\"denied\"}");
             then(result.meta()).containsKey("mcp/www_authenticate");
+            then(result.meta()).doesNotContainKey("x-infobip/auth-failure");
             var challenges = result.meta().get("mcp/www_authenticate");
             then(challenges).isInstanceOf(List.class);
             var challenge = (String) ((List<?>) challenges).getFirst();

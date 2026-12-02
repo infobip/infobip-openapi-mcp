@@ -14,15 +14,16 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
 /**
- * Proves the design claim that {@code PARTIAL_AUTH_OPENAI_COMPATIBLE} is transport-agnostic: its signal rides on the
- * MCP result, not on the HTTP response plane, so the STREAMABLE protocol — where {@code PARTIAL_AUTH_CLAUDE_COMPATIBLE}
- * cannot remap at all (see {@link PartialAuthClaudeStreamablePassthroughTest}) — carries the full mixed-auth
- * contract as well.
+ * Proves the design claim that the {@code in-meta} challenge plane is transport-agnostic: its signal rides on the
+ * MCP result, not on the HTTP response plane, so the STREAMABLE protocol carries the full mixed-auth contract
+ * as well — with the {@code http} plane upgraded to real challenges there (see
+ * {@link PartialAuthClaudeStreamableUpgradeTest}).
  */
 @ActiveProfiles({"integration", "integration-security"})
 @TestPropertySource(
         properties = {
-            "infobip.openapi.mcp.security.auth.mode=PARTIAL_AUTH_OPENAI_COMPATIBLE",
+            "infobip.openapi.mcp.security.auth.partial=true",
+            "infobip.openapi.mcp.security.auth.challenge-plane=in-meta",
             "infobip.openapi.mcp.security.auth.oauth.www-authenticate.url-source=api_base_url",
             "infobip.openapi.mcp.security.auth.oauth.www-authenticate.include-mcp-endpoint=false",
             "spring.ai.mcp.server.protocol = streamable"
@@ -51,6 +52,7 @@ class PartialAuthOpenAiStreamableIntegrationTest extends PartialAuthIntegrationT
             // Then — the contrast case of the passthrough test now carries the login trigger
             then(result.isError()).isTrue();
             then(result.meta()).containsKey("mcp/www_authenticate");
+            then(result.meta()).doesNotContainKey("x-infobip/auth-failure");
             var challenge = (String) ((List<?>) result.meta().get("mcp/www_authenticate")).getFirst();
             then(challenge)
                     .startsWith("Bearer resource_metadata=\"")

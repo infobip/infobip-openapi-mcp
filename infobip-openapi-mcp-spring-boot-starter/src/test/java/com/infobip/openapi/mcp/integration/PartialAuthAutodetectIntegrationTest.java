@@ -13,16 +13,17 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
 /**
- * {@code PARTIAL_AUTH_AUTODETECT} on the stateless transport with only the built-in known-client hints:
+ * {@code challenge-plane: auto} on the stateless transport with only the built-in known-client hints:
  * a Claude-styled {@code User-Agent} gets the HTTP {@code 401} challenge, an OpenAI-styled one the in-band
  * {@code _meta} challenge on a successful HTTP response, and an unmatched client the configured default
- * (in-band). Tools are advertised with {@code _meta.securitySchemes} as in
- * {@code PARTIAL_AUTH_OPENAI_COMPATIBLE}, so no host gates the tools before the API has had its say.
+ * (in-band). Tools are advertised with {@code _meta.securitySchemes} as on the
+ * {@code in-meta} plane, so no host gates the tools before the API has had its say.
  */
 @ActiveProfiles({"integration", "integration-security"})
 @TestPropertySource(
         properties = {
-            "infobip.openapi.mcp.security.auth.mode=PARTIAL_AUTH_AUTODETECT",
+            "infobip.openapi.mcp.security.auth.partial=true",
+            "infobip.openapi.mcp.security.auth.challenge-plane=auto",
             "infobip.openapi.mcp.security.auth.oauth.www-authenticate.url-source=api_base_url",
             "infobip.openapi.mcp.security.auth.oauth.www-authenticate.include-mcp-endpoint=false",
             "spring.ai.mcp.server.protocol = stateless"

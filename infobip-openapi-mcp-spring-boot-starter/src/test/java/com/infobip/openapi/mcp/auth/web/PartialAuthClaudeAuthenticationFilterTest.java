@@ -9,10 +9,10 @@ import org.springframework.http.*;
 import org.springframework.test.context.ActiveProfiles;
 
 /**
- * End-to-end contract of {@code PARTIAL_AUTH_CLAUDE_COMPATIBLE} authentication mode on the STATELESS transport: requests
+ * End-to-end contract of partial authentication with {@code challenge-plane: http} on the STATELESS transport: requests
  * reach the MCP transport without credential validation (the configured {@code auth-url} must never be
  * called) and only tool calls the backing API answered with {@code 401}/{@code 403} come back as HTTP
- * authentication challenges in the exact format of the {@code ALL_OR_NOTHING} challenges.
+ * authentication challenges in the exact format of the all-or-nothing gate challenges.
  */
 @ActiveProfiles("test-partial-auth-claude")
 class PartialAuthClaudeAuthenticationFilterTest extends AuthenticationTestBase {

@@ -11,8 +11,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 
 /**
- * Chooses the {@link ChallengePlane} of a downstream API authorization failure per request in
- * {@link AuthProperties.AuthMode#PARTIAL_AUTH_AUTODETECT} mode: the configured
+ * Chooses the {@link ChallengePlane} of a downstream API authorization failure per request when
+ * partial authentication runs on the AUTO challenge plane: the configured
  * {@link AuthProperties.ChallengeHint} rules first, then built-in patterns for well-known MCP hosts, and
  * the configured default plane for everything else. A user-experience router, not a security control —
  * the backing API remains the authorization authority.
@@ -23,9 +23,9 @@ public class ChallengePlaneResolver {
 
     /** Built-in patterns for MCP hosts observed in production; user-configured hints take precedence. */
     private static final List<CompiledHint> KNOWN_CLIENTS = List.of(
-            new CompiledHint(compile("known client", "claude", "user-agent"), null, ChallengePlane.HTTP),
-            new CompiledHint(compile("known client", "openai-mcp", "user-agent"), null, ChallengePlane.IN_META),
-            new CompiledHint(compile("known client", "codex-mcp-client", "user-agent"), null, ChallengePlane.IN_META));
+            new CompiledHint(compile("known client", "claude"), ChallengePlane.HTTP),
+            new CompiledHint(compile("known client", "openai-mcp"), ChallengePlane.IN_META),
+            new CompiledHint(compile("known client", "codex-mcp-client"), ChallengePlane.IN_META));
 
     private final List<CompiledHint> hints;
     private final ChallengePlane defaultChallengePlane;
@@ -37,33 +37,30 @@ public class ChallengePlaneResolver {
         this.hints.addAll(KNOWN_CLIENTS);
         this.defaultChallengePlane = defaultChallengePlane;
         LOGGER.debug(
-                "Challenge plane resolver for PARTIAL_AUTH_AUTODETECT: {} configured hints, {} known clients, default {}",
+                "Challenge plane resolver for the AUTO plane: {} configured hints, {} known clients, default {}",
                 clientHints.size(),
                 KNOWN_CLIENTS.size(),
                 defaultChallengePlane);
     }
 
     /**
-     * Resolves the plane for a single request; both identity sources are optional (no request on stdio, no
-     * client name on transports without a handshake).
+     * Resolves the plane for a single request; the request is absent on non-servlet transports (stdio),
+     * where only the default plane can rule.
      */
-    public ChallengePlane resolve(@Nullable HttpServletRequest request, @Nullable String clientName) {
+    public ChallengePlane resolve(@Nullable HttpServletRequest request) {
         var userAgent = request != null ? request.getHeader(HttpHeaders.USER_AGENT) : null;
         return hints.stream()
-                .filter(hint -> hint.matches(userAgent, clientName))
+                .filter(hint -> hint.matches(userAgent))
                 .map(CompiledHint::plane)
                 .findFirst()
                 .orElse(defaultChallengePlane);
     }
 
     private static CompiledHint compile(AuthProperties.ChallengeHint hint) {
-        return new CompiledHint(
-                compile("client-hint", hint.userAgentPattern(), "user-agent-pattern"),
-                compile("client-hint", hint.clientNamePattern(), "client-name-pattern"),
-                hint.plane());
+        return new CompiledHint(compile("client-hint", hint.userAgentPattern()), hint.plane());
     }
 
-    private static @Nullable Pattern compile(String source, @Nullable String regex, String property) {
+    private static @Nullable Pattern compile(String source, @Nullable String regex) {
         if (regex == null || regex.isBlank()) {
             return null;
         }
@@ -71,23 +68,17 @@ public class ChallengePlaneResolver {
             return Pattern.compile(regex, Pattern.CASE_INSENSITIVE);
         } catch (PatternSyntaxException exception) {
             throw new IllegalArgumentException(
-                    "Invalid regular expression in %s %s: '%s'".formatted(source, property, regex), exception);
+                    "Invalid regular expression in %s user-agent-pattern: '%s'".formatted(source, regex), exception);
         }
     }
 
-    private record CompiledHint(
-            @Nullable Pattern userAgent, @Nullable Pattern clientName, ChallengePlane plane) {
+    private record CompiledHint(@Nullable Pattern userAgent, ChallengePlane plane) {
 
-        private boolean matches(@Nullable String userAgent, @Nullable String clientName) {
-            // A rule matches when each pattern it configures matches; configuring none matches nothing.
-            if (this.userAgent == null && this.clientName == null) {
-                return false;
-            }
-            return matches(this.userAgent, userAgent) && matches(this.clientName, clientName);
-        }
-
-        private static boolean matches(@Nullable Pattern pattern, @Nullable String value) {
-            return pattern == null || (value != null && pattern.matcher(value).find());
+        private boolean matches(@Nullable String userAgent) {
+            // a hint without a pattern is inert; the header must match when the hint configures one
+            return this.userAgent != null
+                    && userAgent != null
+                    && this.userAgent.matcher(userAgent).find();
         }
     }
 }

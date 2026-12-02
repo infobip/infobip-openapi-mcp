@@ -1,20 +1,26 @@
 package com.infobip.openapi.mcp.auth;
 
+import static com.infobip.openapi.mcp.auth.AuthProperties.ChallengePlanePreference.AUTO;
+import static com.infobip.openapi.mcp.auth.AuthProperties.ChallengePlanePreference.HTTP;
+import static com.infobip.openapi.mcp.auth.AuthProperties.ChallengePlanePreference.IN_META;
 import static org.assertj.core.api.BDDAssertions.then;
 
+import com.infobip.openapi.mcp.auth.AuthProperties.ChallengePlanePreference;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 class AuthPropertiesTest {
 
     @Test
     void shouldApplyDefaultsForOptionalValues() {
-        var properties =
-                new AuthProperties(true, URI.create("http://api/validate"), null, null, false, null, null, null, null);
+        var properties = properties(true, URI.create("http://api/validate"), false, null, null, null);
 
-        then(properties.mode()).isEqualTo(AuthProperties.AuthMode.ALL_OR_NOTHING);
+        then(properties.partial()).isFalse();
+        then(properties.challengePlane()).isNull();
+        then(properties.planeOrDefault()).isEqualTo(AUTO);
         then(properties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
         then(properties.readTimeout()).isEqualTo(Duration.ofSeconds(5));
         then(properties.clientHints()).isEmpty();
@@ -22,67 +28,86 @@ class AuthPropertiesTest {
     }
 
     @Test
-    void shouldRequireAuthUrlOnlyInAllOrNothingMode() {
-        var apiDriven = new AuthProperties(
-                true,
-                null,
-                null,
-                null,
-                false,
-                null,
-                AuthProperties.AuthMode.PARTIAL_AUTH_CLAUDE_COMPATIBLE,
-                null,
-                null);
-        var apiDrivenMeta = new AuthProperties(
-                true,
-                null,
-                null,
-                null,
-                false,
-                null,
-                AuthProperties.AuthMode.PARTIAL_AUTH_OPENAI_COMPATIBLE,
-                null,
-                null);
-        var allOrNothingWithoutUrl = new AuthProperties(true, null, null, null, false, null, null, null, null);
-        var allOrNothingWithUrl =
-                new AuthProperties(true, URI.create("http://api/validate"), null, null, false, null, null, null, null);
+    void shouldRequireAuthUrlOnlyWhenPartialAuthIsOff() {
+        var partialWithoutUrl = properties(true, null, true, null, null, null);
+        var allOrNothingWithoutUrl = properties(true, null, false, null, null, null);
+        var allOrNothingWithUrl = properties(true, URI.create("http://api/validate"), false, null, null, null);
 
-        then(apiDriven.isAuthUrlPresent()).isTrue();
-        then(apiDrivenMeta.isAuthUrlPresent()).isTrue();
+        then(partialWithoutUrl.isAuthUrlPresent()).isTrue();
         then(allOrNothingWithoutUrl.isAuthUrlPresent()).isFalse();
         then(allOrNothingWithUrl.isAuthUrlPresent()).isTrue();
     }
 
     @Test
-    void shouldAllowClientHintsOnlyInAutodetectMode() {
-        var hints = List.of(new AuthProperties.ChallengeHint("claude-code", null, ChallengePlane.HTTP));
+    void shouldRejectPartialAuthWithoutEnabledAuth() {
+        then(properties(false, null, true, null, null, null).isPartialConsistentWithEnabled())
+                .isFalse();
+        then(properties(true, null, true, null, null, null).isPartialConsistentWithEnabled())
+                .isTrue();
+        then(properties(false, URI.create("http://api/validate"), false, null, null, null)
+                        .isPartialConsistentWithEnabled())
+                .isTrue();
+    }
 
-        var autodetect = new AuthProperties(
-                true,
-                null,
-                null,
-                null,
-                false,
-                null,
-                AuthProperties.AuthMode.PARTIAL_AUTH_AUTODETECT,
-                hints,
-                ChallengePlane.HTTP);
-        var allOrNothingWithHints =
-                new AuthProperties(true, URI.create("http://api/validate"), null, null, false, null, null, hints, null);
-        var openAiWithHints = new AuthProperties(
-                true,
-                null,
-                null,
-                null,
-                false,
-                null,
-                AuthProperties.AuthMode.PARTIAL_AUTH_OPENAI_COMPATIBLE,
-                hints,
-                null);
+    @Test
+    void shouldRejectChallengePlaneWithoutPartialAuth() {
+        then(properties(true, null, false, HTTP, null, null).isChallengePlaneConsistentWithPartial())
+                .isFalse();
+        then(properties(true, null, true, HTTP, null, null).isChallengePlaneConsistentWithPartial())
+                .isTrue();
+        then(properties(true, URI.create("http://api/validate"), false, null, null, null)
+                        .isChallengePlaneConsistentWithPartial())
+                .isTrue();
+    }
 
-        then(autodetect.isClientHintsConsistentWithMode()).isTrue();
-        then(autodetect.defaultChallengePlane()).isEqualTo(ChallengePlane.HTTP);
-        then(allOrNothingWithHints.isClientHintsConsistentWithMode()).isFalse();
-        then(openAiWithHints.isClientHintsConsistentWithMode()).isFalse();
+    @Test
+    void shouldAllowClientHintsOnlyOnAutoPlaneOfPartialAuth() {
+        var hints = List.of(new AuthProperties.ChallengeHint("claude-code", ChallengePlane.HTTP));
+
+        var auto = properties(true, null, true, AUTO, hints, ChallengePlane.HTTP);
+        var autoDefaulted = properties(true, null, true, null, hints, null);
+        var fixedPlaneWithHints = properties(true, null, true, IN_META, hints, null);
+        var notPartialWithHints = properties(true, URI.create("http://api/validate"), false, null, hints, null);
+
+        then(auto.isClientHintsConsistentWithPlane()).isTrue();
+        then(auto.defaultChallengePlane()).isEqualTo(ChallengePlane.HTTP);
+        then(autoDefaulted.isClientHintsConsistentWithPlane()).isTrue();
+        then(fixedPlaneWithHints.isClientHintsConsistentWithPlane()).isFalse();
+        then(notPartialWithHints.isClientHintsConsistentWithPlane()).isFalse();
+    }
+
+    @Test
+    void shouldDerivePlaneCapabilitiesFromPartialAndPlane() {
+        var notPartial = properties(true, URI.create("http://api/validate"), false, null, null, null);
+        var httpPlane = properties(true, null, true, HTTP, null, null);
+        var inMetaPlane = properties(true, null, true, IN_META, null, null);
+        var autoPlane = properties(true, null, true, null, null, null);
+
+        then(notPartial.isHttpChallengeCapable()).isFalse();
+        then(notPartial.advertisesSecuritySchemes()).isFalse();
+        then(notPartial.isAutoChallengePlane()).isFalse();
+
+        then(httpPlane.isHttpChallengeCapable()).isTrue();
+        then(httpPlane.advertisesSecuritySchemes()).isFalse();
+        then(httpPlane.isAutoChallengePlane()).isFalse();
+
+        then(inMetaPlane.isHttpChallengeCapable()).isFalse();
+        then(inMetaPlane.advertisesSecuritySchemes()).isTrue();
+        then(inMetaPlane.isAutoChallengePlane()).isFalse();
+
+        then(autoPlane.isHttpChallengeCapable()).isTrue();
+        then(autoPlane.advertisesSecuritySchemes()).isTrue();
+        then(autoPlane.isAutoChallengePlane()).isTrue();
+    }
+
+    private static AuthProperties properties(
+            boolean enabled,
+            @Nullable URI authUrl,
+            boolean partial,
+            @Nullable ChallengePlanePreference challengePlane,
+            List<AuthProperties.ChallengeHint> clientHints,
+            @Nullable ChallengePlane defaultChallengePlane) {
+        return new AuthProperties(
+                enabled, authUrl, null, null, false, null, partial, challengePlane, clientHints, defaultChallengePlane);
     }
 }

@@ -12,25 +12,27 @@ import org.springframework.boot.context.properties.NestedConfigurationProperty;
 import org.springframework.validation.annotation.Validated;
 
 /**
- * Authentication configuration properties for OpenAPI MCP Server.
+ * Authentication configuration properties for OpenAPI MCP Server. Authorization is decided either by the
+ * framework against {@code auth-url} (the default), or — with {@code partial: true} — by the backing HTTP
+ * API itself, in which case {@code challenge-plane} picks how its authorization failures reach the client.
  *
  * @param enabled                  Enable API authentication. Default is false.
- * @param authUrl                  The API endpoint URL to validate credentials against. Required only in
- *                                 {@link AuthMode#ALL_OR_NOTHING}.
+ * @param authUrl                  The API endpoint URL to validate credentials against. Required unless
+ *                                 {@code partial} is true.
  * @param connectTimeout           Connection timeout for the validation API call. Default is 5 seconds.
  * @param readTimeout              Read timeout for the validation API call. Default is 5 seconds.
  * @param overrideExternalResponse Whether to override the external response with the internal one.
- *                                 This is useful for cases where you want to control the response format
- *                                 or content returned to the client. If set to true, the response will
- *                                 be overridden by the model provided by {@link com.infobip.openapi.mcp.error.ErrorModelProvider}.
+ *                                 This is useful for cases where you want to control the response format or content returned to the client. If set to true, the response will be overridden by the model provided by {@link com.infobip.openapi.mcp.error.ErrorModelProvider}.
  *                                 Default is false.
- * @param mode                     Authentication mode: where authorization is decided and on which plane
- *                                 failures are delivered.
- * @param clientHints              Ordered rules assigning a {@link ChallengePlane} per request in
- *                                 {@link AuthMode#PARTIAL_AUTH_AUTODETECT}. Rejected in other modes.
- *                                 Default is empty.
- * @param defaultChallengePlane    Plane used in {@link AuthMode#PARTIAL_AUTH_AUTODETECT} when no client
- *                                 hint matches. Default is {@link ChallengePlane#IN_META}.
+ * @param partial                  Let the backing HTTP API decide authorization per call instead of
+ *                                 validating every request against {@code auth-url}. Requires
+ *                                 {@code enabled}. Default is false.
+ * @param challengePlane           How partial-authentication failures reach the client. Only allowed with
+ *                                 {@code partial}; unset means {@code AUTO}.
+ * @param clientHints              Ordered rules assigning a {@link ChallengePlane} per request with
+ *                                 {@code partial} and {@code AUTO}. Rejected otherwise. Default is empty.
+ * @param defaultChallengePlane    Plane used with {@code AUTO} when no client hint matches. Default is
+ *                                 {@link ChallengePlane#IN_META}.
  */
 @Validated
 @ConfigurationProperties(prefix = AuthProperties.PREFIX)
@@ -41,7 +43,8 @@ public record AuthProperties(
         Duration readTimeout,
         boolean overrideExternalResponse,
         @NestedConfigurationProperty @Valid OAuthProperties oauth,
-        AuthMode mode,
+        boolean partial,
+        @Nullable ChallengePlanePreference challengePlane,
         @Valid @NestedConfigurationProperty List<ChallengeHint> clientHints,
         ChallengePlane defaultChallengePlane) {
 
@@ -57,9 +60,6 @@ public record AuthProperties(
         if (readTimeout == null) {
             readTimeout = Duration.ofSeconds(5);
         }
-        if (mode == null) {
-            mode = AuthMode.ALL_OR_NOTHING;
-        }
         if (clientHints == null) {
             clientHints = List.of();
         }
@@ -68,81 +68,95 @@ public record AuthProperties(
         }
     }
 
-    @AssertTrue(message = "infobip.openapi.mcp.security.auth.auth-url is required in ALL_OR_NOTHING mode")
-    public boolean isAuthUrlPresent() {
-        return mode != AuthMode.ALL_OR_NOTHING || authUrl != null;
-    }
-
-    @AssertTrue(
-            message = "infobip.openapi.mcp.security.auth.client-hints are only allowed in PARTIAL_AUTH_AUTODETECT mode")
-    public boolean isClientHintsConsistentWithMode() {
-        return clientHints.isEmpty() || mode == AuthMode.PARTIAL_AUTH_AUTODETECT;
+    /**
+     * The configured plane, defaulting to {@link ChallengePlanePreference#AUTO} when unset; meaningful
+     * only when {@link #partial} is true.
+     */
+    public ChallengePlanePreference planeOrDefault() {
+        return challengePlane == null ? ChallengePlanePreference.AUTO : challengePlane;
     }
 
     /**
-     * Defines where authorization of MCP requests is decided.
+     * Whether authorization failures may be delivered on the HTTP challenge plane.
      */
-    public enum AuthMode {
+    public boolean isHttpChallengeCapable() {
+        return partial && planeOrDefault() != ChallengePlanePreference.IN_META;
+    }
+
+    /**
+     * Whether the challenge plane is routed per request from client hints and known-client patterns.
+     */
+    public boolean isAutoChallengePlane() {
+        return partial && planeOrDefault() == ChallengePlanePreference.AUTO;
+    }
+
+    /**
+     * Whether tools are listed with the {@code _meta.securitySchemes} advertisement.
+     */
+    public boolean advertisesSecuritySchemes() {
+        return partial && planeOrDefault() != ChallengePlanePreference.HTTP;
+    }
+
+    @AssertTrue(
+            message = "infobip.openapi.mcp.security.auth.auth-url is required unless partial authentication is enabled")
+    public boolean isAuthUrlPresent() {
+        return partial || authUrl != null;
+    }
+
+    @AssertTrue(
+            message = "infobip.openapi.mcp.security.auth.partial requires infobip.openapi.mcp.security.auth.enabled")
+    public boolean isPartialConsistentWithEnabled() {
+        return !partial || enabled;
+    }
+
+    @AssertTrue(
+            message = "infobip.openapi.mcp.security.auth.challenge-plane is only allowed with partial authentication")
+    public boolean isChallengePlaneConsistentWithPartial() {
+        return challengePlane == null || partial;
+    }
+
+    @AssertTrue(
+            message = "infobip.openapi.mcp.security.auth.client-hints are only allowed with partial authentication"
+                    + " and the AUTO challenge plane")
+    public boolean isClientHintsConsistentWithPlane() {
+        return clientHints.isEmpty() || isAutoChallengePlane();
+    }
+
+    /**
+     * How partial-authentication authorization failures reach the MCP client; named by the effect on the
+     * wire, hosting-specific behaviors are described in the comments.
+     */
+    public enum ChallengePlanePreference {
 
         /**
-         * Every request is validated against the configured {@code auth-url} before reaching the MCP
-         * transport. Default, and the historically only behavior.
+         * Per request, from {@code client-hints} and built-in known-client patterns, falling back to
+         * {@code default-challenge-plane} and to {@link ChallengePlane#IN_META} wherever an HTTP challenge
+         * cannot be produced. Default with partial authentication.
          */
-        ALL_OR_NOTHING,
+        AUTO,
 
         /**
-         * The framework validates nothing; the backing HTTP API decides per call, and its {@code 401}/
-         * {@code 403} answers are remapped into HTTP {@code 401}/{@code 403} + {@code WWW-Authenticate}
-         * challenges — the plane hosts such as Claude act on.
+         * Always the HTTP plane: transport {@code 401}/{@code 403} + {@code WWW-Authenticate}, delivered by
+         * the challenge delivery filter while the response is still uncommitted. Hosts such as Claude start
+         * their login flow on it.
          */
-        PARTIAL_AUTH_CLAUDE_COMPATIBLE,
+        HTTP,
 
         /**
-         * Same API authority, but the challenge travels in-band: {@code isError} result carrying
-         * {@code _meta["mcp/www_authenticate"]}, tools listed with {@code _meta.securitySchemes} — the
-         * contract of ChatGPT-style hosts, on every transport.
+         * Always the in-band plane: {@code isError} result carrying {@code _meta["mcp/www_authenticate"]},
+         * tools listed with {@code _meta.securitySchemes}. Hosts such as ChatGPT connectors act on it, on
+         * every transport.
          */
-        PARTIAL_AUTH_OPENAI_COMPATIBLE,
-
-        /**
-         * Same API authority; the delivery plane is chosen per request from {@code client-hints} and
-         * built-in known-client patterns, falling back to {@code default-challenge-plane} and to in-band
-         * wherever an HTTP challenge cannot be produced.
-         */
-        PARTIAL_AUTH_AUTODETECT;
-
-        /**
-         * Whether this mode skips upfront validation and lets the backing API decide authorization.
-         */
-        public boolean isPartialAuth() {
-            return this != ALL_OR_NOTHING;
-        }
-
-        /**
-         * Whether this mode may deliver authorization failures on the HTTP challenge plane.
-         */
-        public boolean isHttpChallengeCapable() {
-            return this == PARTIAL_AUTH_CLAUDE_COMPATIBLE || this == PARTIAL_AUTH_AUTODETECT;
-        }
-
-        /**
-         * Whether tools are listed with the {@code _meta.securitySchemes} advertisement in this mode.
-         */
-        public boolean advertisesSecuritySchemes() {
-            return this == PARTIAL_AUTH_OPENAI_COMPATIBLE || this == PARTIAL_AUTH_AUTODETECT;
-        }
+        IN_META
     }
 
     /**
      * A rule assigning a {@link ChallengePlane} to matching requests, evaluated in configuration order
-     * before the built-in patterns; a rule matches when every pattern it configures matches.
+     * before the built-in patterns.
      *
-     * @param userAgentPattern  regex searched case-insensitively in the {@code User-Agent} header, may be {@code null}
-     * @param clientNamePattern regex searched case-insensitively in the {@code initialize} client name, may be {@code null}
-     * @param plane             the plane authorization failures of matching requests take
+     * @param userAgentPattern regex searched case-insensitively in the {@code User-Agent} header, may be {@code null} (inert)
+     * @param plane            the plane authorization failures of matching requests take
      */
     public record ChallengeHint(
-            @Nullable String userAgentPattern,
-            @Nullable String clientNamePattern,
-            @NotNull ChallengePlane plane) {}
+            @Nullable String userAgentPattern, @NotNull ChallengePlane plane) {}
 }

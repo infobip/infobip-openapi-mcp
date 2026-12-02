@@ -3,9 +3,10 @@ package com.infobip.openapi.mcp.integration;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
-import static org.assertj.core.api.BDDAssertions.then;
+import static org.assertj.core.api.BDDAssertions.thenThrownBy;
 
 import com.infobip.openapi.mcp.integration.base.PartialAuthIntegrationTestBase;
+import io.modelcontextprotocol.client.transport.McpHttpClientTransportAuthorizationException;
 import io.modelcontextprotocol.spec.McpSchema;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -13,22 +14,22 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
 /**
- * Pins the documented v1 limitation of {@code PARTIAL_AUTH_CLAUDE_COMPATIBLE} mode: response remapping into HTTP challenges
- * only works on the STATELESS protocol. On STREAMABLE the server stays functional (no breakage) but an
- * API authorization failure remains an MCP-level {@code isError} result — the remapping signal is a
- * server-internal request attribute, invisible on the wire — and therefore cannot trigger a client
- * login flow.
+ * With {@code challenge-plane: http} on the STREAMABLE protocol the tools/call response
+ * completes within the filter chain, so the delivery filter upgrades it to a transport {@code 401} +
+ * {@code WWW-Authenticate} — the response Claude needs to start its login flow.
  */
 @ActiveProfiles({"integration", "integration-security"})
 @TestPropertySource(
         properties = {
-            "infobip.openapi.mcp.security.auth.mode=PARTIAL_AUTH_CLAUDE_COMPATIBLE",
+            "infobip.openapi.mcp.security.auth.partial=true",
+            "infobip.openapi.mcp.security.auth.challenge-plane=http",
+            "infobip.openapi.mcp.security.auth.oauth.www-authenticate.url-source=api_base_url",
             "spring.ai.mcp.server.protocol = streamable"
         })
-class PartialAuthClaudeStreamablePassthroughTest extends PartialAuthIntegrationTestBase {
+class PartialAuthClaudeStreamableUpgradeTest extends PartialAuthIntegrationTestBase {
 
     @Test
-    void shouldKeepApiAuthErrorAsMcpLevelErrorOnStreamableProtocol() {
+    void shouldUpgradeApiAuthErrorToHttpChallengeOnStreamableProtocol() {
         // Given
         givenOpenAPISpecification("/openapi/base.json");
         getStaticWireMockServer()
@@ -41,14 +42,13 @@ class PartialAuthClaudeStreamablePassthroughTest extends PartialAuthIntegrationT
         try (var givenMcpClient = givenMcpClientWithAuthHeader("")) {
             // When
             givenMcpClient.initialize();
-            var result = givenMcpClient.callTool(McpSchema.CallToolRequest.builder()
-                    .name("get_test")
-                    .arguments(Map.of())
-                    .build());
 
             // Then
-            then(result.isError()).isTrue();
-            then(result.meta()).isNull();
+            thenThrownBy(() -> givenMcpClient.callTool(McpSchema.CallToolRequest.builder()
+                            .name("get_test")
+                            .arguments(Map.of())
+                            .build()))
+                    .isInstanceOf(McpHttpClientTransportAuthorizationException.class);
         }
     }
 }

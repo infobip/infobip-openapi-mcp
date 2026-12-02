@@ -178,9 +178,10 @@ public class ToolHandler {
     }
 
     /**
-     * Partial-authentication constructor: the handler decides per request whether an API authorization
-     * failure marks the request for HTTP remapping or annotates the result in-band; empty in
-     * ALL_OR_NOTHING mode.
+     * Partial-authentication constructor: on an API authorization failure the handler always annotates the
+     * result in-band with the authentication challenge (plus the server-internal status entry in
+     * HTTP-challenge-capable modes, which {@code PartialAuthChallengeFilter} may still upgrade into a
+     * transport challenge); empty without partial authentication.
      */
     public ToolHandler(
             RestClient restClient,
