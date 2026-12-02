@@ -57,7 +57,7 @@ class PartialAuthOpenAiStreamableIntegrationTest extends PartialAuthIntegrationT
             then(challenge)
                     .startsWith("Bearer resource_metadata=\"")
                     .contains("error=\"insufficient_scope\"")
-                    .contains("error_description=\"You need to login to continue\"");
+                    .contains("error_description=\"You need to provide valid credentials to continue\"");
         }
     }
 }

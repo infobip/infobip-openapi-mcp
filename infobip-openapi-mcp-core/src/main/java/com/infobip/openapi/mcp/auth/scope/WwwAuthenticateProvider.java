@@ -19,7 +19,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 public class WwwAuthenticateProvider {
 
     private static final String INSUFFICIENT_SCOPE_ERROR = "insufficient_scope";
-    private static final String CHALLENGE_ERROR_DESCRIPTION = "You need to login to continue";
+    private static final String CHALLENGE_ERROR_DESCRIPTION = "You need to provide valid credentials to continue";
 
     private final OAuthProperties oAuthProperties;
     private final Optional<ScopeDiscoveryService> scopeDiscoveryService;
@@ -74,7 +74,7 @@ public class WwwAuthenticateProvider {
      * layer instead of the transport plane, and their documented value format requires both an
      * {@code error} and an {@code error_description} parameter. The challenge therefore always
      * reports {@code insufficient_scope} with a sign-in instruction, regardless of whether the
-     * backing API answered {@code 401} or {@code 403} — both mean "login is required to continue"
+     * backing API answered {@code 401} or {@code 403} — both mean "valid credentials are required to continue"
      * for an anonymous caller.
      * </p>
      *

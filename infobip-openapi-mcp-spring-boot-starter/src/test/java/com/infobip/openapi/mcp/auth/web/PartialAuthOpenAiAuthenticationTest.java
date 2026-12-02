@@ -31,7 +31,7 @@ class PartialAuthOpenAiAuthenticationTest extends AuthenticationTestBase {
      * quotes escaped. No {@code scope} segment: the test spec discovers no scopes.
      */
     private static final String CHALLENGE_ERROR_PARAMS =
-            "error=\\\"insufficient_scope\\\", error_description=\\\"You need to login to continue\\\"";
+            "error=\\\"insufficient_scope\\\", error_description=\\\"You need to provide valid credentials to continue\\\"";
 
     private static final String META_CHALLENGE_ARRAY_OPEN = "\"mcp/www_authenticate\":[\"Bearer resource_metadata=";
 
@@ -88,7 +88,7 @@ class PartialAuthOpenAiAuthenticationTest extends AuthenticationTestBase {
         // when
         var response = restTemplate.exchange(mcpUrl(), HttpMethod.POST, entity, String.class);
 
-        // then — same in-band signal: both statuses mean "login is required to continue"
+        // then — same in-band signal: both statuses mean "valid credentials are required to continue"
         then(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         then(response.getHeaders().get(HttpHeaders.WWW_AUTHENTICATE)).isNull();
         then(response.getBody()).contains("\"isError\":true");
