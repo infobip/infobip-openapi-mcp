@@ -9,23 +9,26 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.test.context.ActiveProfiles;
 
 /**
- * Proves that {@code auth-url} is truly optional in {@code PARTIAL_AUTH_CLAUDE_COMPATIBLE} mode: this context starts with
- * authentication enabled, no {@code auth-url} configured at all, and the filter is registered as usual.
- * With the previous mandatory {@code auth-url} validation the context would fail to start.
+ * Proves that {@code auth-url} is truly optional with partial authentication on the HTTP challenge plane: the context starts with
+ * authentication enabled, no {@code auth-url} configured at all. With the previous mandatory {@code auth-url}
+ * validation the context would fail to start. The credential-validation filter is not registered with partial
+ * authentication; the challenge delivery filter is.
  */
 @ActiveProfiles("test-partial-auth-claude")
 class PartialAuthClaudeAuthUrlOptionalTest extends OpenApiTestBase {
 
     @Test
-    void shouldStartWithoutAuthUrlAndRegisterFilter() {
+    void shouldStartWithoutAuthUrlAndRegisterDeliveryFilterOnly() {
         // Then
         var authProperties = applicationContext.getBean(AuthProperties.class);
-        then(authProperties.mode()).isEqualTo(AuthProperties.AuthMode.PARTIAL_AUTH_CLAUDE_COMPATIBLE);
+        then(authProperties.partial()).isTrue();
+        then(authProperties.challengePlane()).isEqualTo(AuthProperties.ChallengePlanePreference.HTTP);
         then(authProperties.authUrl()).isNull();
-        then(applicationContext.getBeansOfType(FilterRegistrationBean.class).values().stream()
-                        .map(FilterRegistrationBean::getFilter)
-                        .map(bean -> (Class) bean.getClass())
-                        .toList())
-                .contains(InitialAuthenticationFilter.class);
+        var registeredFilters = applicationContext.getBeansOfType(FilterRegistrationBean.class).values().stream()
+                .map(FilterRegistrationBean::getFilter)
+                .map(bean -> (Class) bean.getClass())
+                .toList();
+        then(registeredFilters).contains(PartialAuthChallengeFilter.class);
+        then(registeredFilters).doesNotContain(InitialAuthenticationFilter.class);
     }
 }

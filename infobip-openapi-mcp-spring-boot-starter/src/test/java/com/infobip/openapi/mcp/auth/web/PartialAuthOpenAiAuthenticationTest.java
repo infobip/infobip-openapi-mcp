@@ -9,8 +9,8 @@ import org.springframework.http.*;
 import org.springframework.test.context.ActiveProfiles;
 
 /**
- * End-to-end contract of {@code PARTIAL_AUTH_OPENAI_COMPATIBLE} authentication mode on the STATELESS transport: like
- * {@code PARTIAL_AUTH_CLAUDE_COMPATIBLE}, requests reach the MCP transport without credential validation (the configured
+ * End-to-end contract of partial authentication with {@code challenge-plane: in-meta} on the STATELESS transport:
+ * as with the {@code http} plane, requests reach the MCP transport without credential validation (the configured
  * {@code auth-url} must never be called), but an API authorization failure is re-signaled <em>in-band</em>:
  * the transport answers {@code 200} with an {@code isError} tool result whose {@code _meta} carries the
  * challenge under {@code mcp/www_authenticate}, and no HTTP challenge is produced. Because the test spec

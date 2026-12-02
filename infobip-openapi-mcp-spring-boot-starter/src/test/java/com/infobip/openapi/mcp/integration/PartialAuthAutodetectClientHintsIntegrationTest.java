@@ -18,7 +18,8 @@ import org.springframework.test.context.TestPropertySource;
 @ActiveProfiles({"integration", "integration-security"})
 @TestPropertySource(
         properties = {
-            "infobip.openapi.mcp.security.auth.mode=PARTIAL_AUTH_AUTODETECT",
+            "infobip.openapi.mcp.security.auth.partial=true",
+            "infobip.openapi.mcp.security.auth.challenge-plane=auto",
             "infobip.openapi.mcp.security.auth.client-hints[0].user-agent-pattern=openai-mcp",
             "infobip.openapi.mcp.security.auth.client-hints[0].plane=HTTP",
             "infobip.openapi.mcp.security.auth.default-challenge-plane=IN_META",

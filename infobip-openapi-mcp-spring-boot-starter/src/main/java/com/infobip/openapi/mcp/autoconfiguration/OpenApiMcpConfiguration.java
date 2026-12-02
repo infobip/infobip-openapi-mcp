@@ -4,7 +4,6 @@ import static com.infobip.openapi.mcp.autoconfiguration.Qualifiers.TOOL_HANDLER_
 
 import com.infobip.openapi.mcp.McpRequestContextFactory;
 import com.infobip.openapi.mcp.auth.AuthProperties;
-import com.infobip.openapi.mcp.auth.ChallengePlaneResolver;
 import com.infobip.openapi.mcp.auth.CredentialProvider;
 import com.infobip.openapi.mcp.auth.HttpServletRequestCredentialProvider;
 import com.infobip.openapi.mcp.auth.PartialAuthChallengeHandler;
@@ -60,6 +59,7 @@ import java.util.Optional;
 import java.util.function.Function;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerAutoConfiguration;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
+import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties.ServerProtocol;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerSseProperties;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.BeanCreationNotAllowedException;
@@ -208,17 +208,12 @@ class OpenApiMcpConfiguration {
             ProgressUpdateProvider progressUpdateProvider,
             Optional<AuthProperties> authProperties,
             Optional<WwwAuthenticateProvider> wwwAuthenticateProvider,
-            Optional<ChallengePlaneResolver> challengePlaneResolver,
             Optional<McpServerProperties> mcpServerProperties) {
         var partialAuthHandler = authProperties
-                .filter(p -> p.mode().isPartialAuth())
+                .filter(AuthProperties::partial)
                 .map(p -> new PartialAuthChallengeHandler(
-                        p.mode(),
-                        challengePlaneResolver,
-                        wwwAuthenticateProvider,
-                        mcpServerProperties
-                                .map(m -> m.getProtocol() == McpServerProperties.ServerProtocol.STATELESS)
-                                .orElse(false)));
+                        p.isHttpChallengeCapable() && httpChallengePlanePossible(mcpServerProperties),
+                        wwwAuthenticateProvider));
         return new ToolHandler(
                 restClient,
                 errorModelWriter,
@@ -228,6 +223,17 @@ class OpenApiMcpConfiguration {
                 credentialProvider,
                 progressUpdateProvider,
                 partialAuthHandler);
+    }
+
+    /**
+     * The server-internal status key only makes sense where the delivery filter can see and strip the
+     * response: the legacy SSE protocol carries tool results on a long-lived stream that is never
+     * buffered, so attaching it there would only leak it to the wire.
+     */
+    private static boolean httpChallengePlanePossible(Optional<McpServerProperties> mcpServerProperties) {
+        return mcpServerProperties
+                .map(serverProperties -> serverProperties.getProtocol() != ServerProtocol.SSE)
+                .orElse(false);
     }
 
     @Bean
@@ -258,7 +264,7 @@ class OpenApiMcpConfiguration {
                 toolAnnotationResolver,
                 properties,
                 resourceRegistry,
-                authProperties.map(p -> p.mode().advertisesSecuritySchemes()).orElse(false),
+                authProperties.map(AuthProperties::advertisesSecuritySchemes).orElse(false),
                 new ToolSecuritySchemeResolver(
                         scopeProperties.orElseGet(() -> new ScopeProperties(null, null, null, null))));
     }

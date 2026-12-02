@@ -1,0 +1,61 @@
+package com.infobip.openapi.mcp.integration;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static org.assertj.core.api.BDDAssertions.then;
+
+import com.infobip.openapi.mcp.integration.base.PartialAuthIntegrationTestBase;
+import io.modelcontextprotocol.spec.McpSchema;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
+
+/**
+ * On the {@code auto} challenge plane with the STREAMABLE protocol, a client that no hint routes to the
+ * HTTP plane receives the challenge in-band; the delivery filter strips the server-internal status key,
+ * so the wire carries only the client-facing {@code mcp/www_authenticate} entry.
+ */
+@ActiveProfiles({"integration", "integration-security"})
+@TestPropertySource(
+        properties = {
+            "infobip.openapi.mcp.security.auth.partial=true",
+            "infobip.openapi.mcp.security.auth.challenge-plane=auto",
+            "infobip.openapi.mcp.security.auth.client-hints[0].user-agent-pattern=^never-matching-client",
+            "infobip.openapi.mcp.security.auth.client-hints[0].plane=HTTP",
+            "infobip.openapi.mcp.security.auth.default-challenge-plane=IN_META",
+            "infobip.openapi.mcp.security.auth.oauth.www-authenticate.url-source=api_base_url",
+            "infobip.openapi.mcp.security.auth.oauth.www-authenticate.include-mcp-endpoint=false",
+            "spring.ai.mcp.server.protocol = streamable"
+        })
+class PartialAuthAutodetectStreamableInBandTest extends PartialAuthIntegrationTestBase {
+
+    @Test
+    void shouldDeliverChallengeInBandWithClientFacingKeysOnly() {
+        // Given
+        givenOpenAPISpecification("/openapi/base.json");
+        getStaticWireMockServer()
+                .stubFor(get(urlEqualTo("/test"))
+                        .willReturn(aResponse()
+                                .withStatus(401)
+                                .withHeader("Content-Type", "application/json")
+                                .withBody("{\"apiError\":\"denied\"}")));
+
+        try (var givenMcpClient = givenMcpClientWithAuthHeader("")) {
+            // When
+            givenMcpClient.initialize();
+            var result = givenMcpClient.callTool(McpSchema.CallToolRequest.builder()
+                    .name("get_test")
+                    .arguments(Map.of())
+                    .build());
+
+            // Then
+            then(result.isError()).isTrue();
+            then(result.meta()).containsOnlyKeys("mcp/www_authenticate");
+            var challenge = (String) ((List<?>) result.meta().get("mcp/www_authenticate")).getFirst();
+            then(challenge).startsWith("Bearer resource_metadata=\"");
+        }
+    }
+}

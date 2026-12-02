@@ -18,11 +18,12 @@ infobip:
       security:
         auth:
           enabled: true
-          mode: PARTIAL_AUTH_CLAUDE_COMPATIBLE
+          partial: true
+          challenge-plane: http
           connect-timeout: PT2S
           read-timeout: PT2S
           override-external-response: false
-          # deliberately no auth-url: it is not consulted in PARTIAL_AUTH_CLAUDE_COMPATIBLE mode
+          # deliberately no auth-url: it is not consulted with partial authentication
           oauth:
             enabled: true
             url: https://example.com/reamls/test-realm

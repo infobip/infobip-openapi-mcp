@@ -15,10 +15,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpHeaders;
 
 /**
  * Buffers everything the MCP transport writes without committing the real response, so the
- * {@link InitialAuthenticationFilter} can still write an authentication challenge instead. If the chain
+ * {@link PartialAuthChallengeFilter} can still write an authentication challenge instead. If the chain
  * commits itself via {@code sendError}/{@code sendRedirect}, the call is forwarded and
  * {@link #isDelegated()} reports that no buffered copy may follow.
  */
@@ -101,8 +102,52 @@ class BufferingMcpResponse extends HttpServletResponseWrapper {
     }
 
     @Override
+    public void setIntHeader(String name, int value) {
+        setHeader(name, String.valueOf(value));
+    }
+
+    @Override
     public void setDateHeader(String name, long timestamp) {
+        setHeader(name, String.valueOf(timestamp));
+    }
+
+    @Override
+    public void addDateHeader(String name, long timestamp) {
         addHeader(name, String.valueOf(timestamp));
+    }
+
+    @Override
+    public void setContentLength(int len) {
+        setHeader(HttpHeaders.CONTENT_LENGTH, String.valueOf(len));
+    }
+
+    @Override
+    public void setContentLengthLong(long len) {
+        setHeader(HttpHeaders.CONTENT_LENGTH, String.valueOf(len));
+    }
+
+    @Override
+    public boolean containsHeader(String name) {
+        return headers.containsKey(name);
+    }
+
+    @Override
+    public void reset() {
+        headers.clear();
+        body.reset();
+        writer = null;
+        usingWriter = false;
+        usingOutputStream = false;
+        status = SC_OK;
+        contentType = null;
+        characterEncoding = StandardCharsets.UTF_8.name();
+        encodingExplicitlySet = false;
+    }
+
+    @Override
+    public void resetBuffer() {
+        body.reset();
+        writer = null;
     }
 
     @Override
