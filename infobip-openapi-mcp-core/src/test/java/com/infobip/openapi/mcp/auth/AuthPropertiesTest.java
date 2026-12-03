@@ -31,12 +31,12 @@ class AuthPropertiesTest {
     @Test
     void shouldRequireAuthUrlOnlyWhenPartialAuthIsOff() {
         var partialWithoutUrl = properties(true, null, true, null, null, null);
-        var allOrNothingWithoutUrl = properties(true, null, false, null, null, null);
-        var allOrNothingWithUrl = properties(true, URI.create("http://api/validate"), false, null, null, null);
+        var fullAuthWithoutUrl = properties(true, null, false, null, null, null);
+        var fullAuthWithUrl = properties(true, URI.create("http://api/validate"), false, null, null, null);
 
         then(partialWithoutUrl.isAuthUrlPresent()).isTrue();
-        then(allOrNothingWithoutUrl.isAuthUrlPresent()).isFalse();
-        then(allOrNothingWithUrl.isAuthUrlPresent()).isTrue();
+        then(fullAuthWithoutUrl.isAuthUrlPresent()).isFalse();
+        then(fullAuthWithUrl.isAuthUrlPresent()).isTrue();
     }
 
     @Test

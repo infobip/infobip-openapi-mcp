@@ -8,7 +8,7 @@ import org.springframework.core.type.AnnotatedTypeMetadata;
  * authentication is off. The credential gate then must not swallow authenticated tool traffic that
  * the backing API is allowed to authorize itself.
  */
-class AllOrNothingAuthCondition extends AuthConditionBase {
+class FullAuthCondition extends AuthConditionBase {
 
     @Override
     public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
