@@ -295,7 +295,7 @@ endpoint on the API.
 
 #### Partial authentication
 
-Some APIs protect only a subset of their operations. For such APIs the all-or-nothing model above is too coarse: an
+Some APIs protect only a subset of their operations. For such APIs the full-auth model above is too coarse: an
 anonymous client could legitimately list and call the public operations, but it is rejected before ever reaching them.
 Setting `infobip.openapi.mcp.security.auth.partial: true` switches the framework to a model where the backing HTTP
 API itself decides, per tool call, whether authorization is required. `infobip.openapi.mcp.security.auth.challenge-plane`

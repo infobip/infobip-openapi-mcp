@@ -15,7 +15,7 @@ import org.springframework.test.context.TestPropertySource;
 
 /**
  * The headline MCP-393 behavior at MCP-client level: with {@code challenge-plane: http} an unauthenticated
- * client can initialize and list tools (in all-or-nothing mode every request dies with a 401),
+ * client can initialize and list tools (in full-auth mode every request dies with a 401),
  * and tool calls the backing API accepts run normally without any credentials.
  */
 @ActiveProfiles({"integration", "integration-security"})

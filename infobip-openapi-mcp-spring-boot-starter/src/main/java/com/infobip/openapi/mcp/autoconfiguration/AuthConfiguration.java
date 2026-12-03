@@ -58,7 +58,7 @@ class AuthConfiguration {
     }
 
     @Bean
-    @Conditional(AllOrNothingAuthCondition.class)
+    @Conditional(FullAuthCondition.class)
     public FilterRegistrationBean<InitialAuthenticationFilter> initialAuthenticationFilterRegistration(
             @Qualifier(AUTHORIZATION_REST_CLIENT_QUALIFIER) RestClient restClient,
             AuthProperties authProperties,
