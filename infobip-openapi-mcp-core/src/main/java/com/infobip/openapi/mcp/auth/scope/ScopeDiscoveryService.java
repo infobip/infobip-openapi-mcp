@@ -4,6 +4,7 @@ import com.infobip.openapi.mcp.auth.ScopeProperties;
 import com.infobip.openapi.mcp.openapi.OpenApiRegistry;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import java.util.*;
@@ -43,10 +44,7 @@ public class ScopeDiscoveryService {
         var discoveredScopesList = discoverScopes(openApiRegistry.openApi());
         var scopeSet = calculateScopeSet(discoveredScopesList);
 
-        if (!scopeProperties.mandatoryScopes().isEmpty()) {
-            scopeSet.addAll(
-                    Arrays.stream(scopeProperties.mandatoryScopes().split(",")).toList());
-        }
+        scopeSet.addAll(mandatoryScopes(scopeProperties));
 
         var discoverScopesSet = Set.copyOf(scopeSet); // unmodifiable copy
         this.discoveredScopes = discoverScopesSet;
@@ -60,43 +58,73 @@ public class ScopeDiscoveryService {
         var discoveredScopes = new ArrayList<List<String>>();
         for (var pathEntry : openApi.getPaths().entrySet()) {
             for (var operationEntry : pathEntry.getValue().readOperationsMap().entrySet()) {
-                var operation = operationEntry.getValue();
-                if (operation.getExtensions() != null
-                        && operation.getExtensions().containsKey(scopeProperties.scopeExtensions())) {
-                    var extensionValue = operation.getExtensions().get(scopeProperties.scopeExtensions());
-                    if (extensionValue instanceof List<?> scopes) {
-                        var scopeList = scopes.stream()
-                                .filter(Objects::nonNull)
-                                .map(Object::toString)
-                                .toList();
-                        if (!scopeList.isEmpty()) {
-                            discoveredScopes.add(scopeList);
-                        }
-                    } else if (extensionValue instanceof String scope) {
-                        if (!scope.isBlank()) {
-                            discoveredScopes.add(List.of(scope));
-                        }
-                    }
+                var scopes = readExtensionScopes(operationEntry.getValue(), scopeProperties);
+                if (!scopes.isEmpty()) {
+                    discoveredScopes.add(scopes);
                 }
             }
         }
         return discoveredScopes;
     }
 
-    private List<List<String>> discoverScopesFromSecurity(OpenAPI openApi) {
-        var namesOfSchemesThatUseScopes = new HashSet<>();
+    /**
+     * Scopes an operation declares through the configured {@code scope-extensions} entry, as a list or
+     * single string; empty when it declares none. The single source of truth for extension reading,
+     * shared with the {@link ToolSecuritySchemeResolver} advertisement.
+     */
+    static List<String> readExtensionScopes(Operation operation, ScopeProperties scopeProperties) {
+        var extensions = operation.getExtensions();
+        if (extensions == null) {
+            return List.of();
+        }
+
+        var extensionValue = extensions.get(scopeProperties.scopeExtensions());
+        if (extensionValue instanceof List<?> scopes) {
+            return scopes.stream()
+                    .filter(Objects::nonNull)
+                    .map(Object::toString)
+                    .filter(scope -> !scope.isBlank())
+                    .toList();
+        }
+        if (extensionValue instanceof String scope && !scope.isBlank()) {
+            return List.of(scope);
+        }
+        return List.of();
+    }
+
+    /**
+     * Names of the declared security schemes that carry scopes: OAuth2 and OpenID Connect (which is
+     * built on top of OAuth2 and uses scopes the same way).
+     */
+    static Set<String> namesOfScopeBearingSchemes(OpenAPI openApi) {
         var securitySchemes = Optional.of(openApi)
                 .map(OpenAPI::getComponents)
                 .map(Components::getSecuritySchemes)
                 .map(Map::entrySet)
                 .orElse(Set.of());
+
+        var names = new HashSet<String>();
         for (var securitySchemeEntry : securitySchemes) {
             var type = securitySchemeEntry.getValue().getType();
-            // OpenID connect is built on top of OAuth2, both schemes use scopes.
             if (type == SecurityScheme.Type.OAUTH2 || type == SecurityScheme.Type.OPENIDCONNECT) {
-                namesOfSchemesThatUseScopes.add(securitySchemeEntry.getKey());
+                names.add(securitySchemeEntry.getKey());
             }
         }
+        return names;
+    }
+
+    /**
+     * Scopes the deployment mandates on top of every operation's own ones.
+     */
+    static List<String> mandatoryScopes(ScopeProperties scopeProperties) {
+        var mandatory = scopeProperties.mandatoryScopes();
+        return mandatory.isEmpty()
+                ? List.of()
+                : Arrays.stream(mandatory.split(",")).toList();
+    }
+
+    private List<List<String>> discoverScopesFromSecurity(OpenAPI openApi) {
+        var namesOfSchemesThatUseScopes = namesOfScopeBearingSchemes(openApi);
 
         var globalScopes = extractScopes(namesOfSchemesThatUseScopes, openApi.getSecurity());
         var globalScopesUsed = false;
@@ -121,7 +149,7 @@ public class ScopeDiscoveryService {
     }
 
     private List<? extends List<String>> extractScopes(
-            HashSet<?> namesOfSchemesThatUseScopes, List<SecurityRequirement> securityRequirements) {
+            Set<String> namesOfSchemesThatUseScopes, List<SecurityRequirement> securityRequirements) {
         if (securityRequirements == null) {
             return List.of();
         }

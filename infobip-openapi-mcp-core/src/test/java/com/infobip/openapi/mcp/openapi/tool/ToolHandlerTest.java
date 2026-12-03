@@ -15,7 +15,11 @@ import static org.mockito.Mockito.when;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.infobip.openapi.mcp.McpRequestContext;
 import com.infobip.openapi.mcp.apps.DeclaredSchemaKind;
+import com.infobip.openapi.mcp.auth.AuthChallengeMeta;
+import com.infobip.openapi.mcp.auth.CredentialProvider;
 import com.infobip.openapi.mcp.auth.HttpServletRequestCredentialProvider;
+import com.infobip.openapi.mcp.auth.PartialAuthChallengeHandler;
+import com.infobip.openapi.mcp.auth.scope.WwwAuthenticateProvider;
 import com.infobip.openapi.mcp.config.DownstreamApiRestClients;
 import com.infobip.openapi.mcp.config.OpenApiMcpProperties;
 import com.infobip.openapi.mcp.enricher.ApiRequestEnricherChain;
@@ -38,6 +42,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.Semaphore;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -51,6 +56,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.client.RestClient;
@@ -1312,5 +1318,141 @@ class ToolHandlerTest {
             return textContentItem.text();
         }
         return firstContentItem.toString();
+    }
+
+    @Nested
+    class ApiAuthMetaAnnotation {
+
+        private static String challengeFor(HttpStatusCode status) {
+            return "Bearer resource_metadata=\"https://api.example.com/.well-known/oauth-protected-resource\", "
+                    + "error=\"" + AuthChallengeMeta.challengeErrorFor(status) + "\""
+                    + ", error_description=\"You need to provide valid credentials to continue\"";
+        }
+
+        @Test
+        void shouldAnnotateUnauthorizedResultWithChallenge() {
+            var request = new MockHttpServletRequest();
+
+            var result = callApiReturning(401, request, true, Optional.of(challengeProvider()));
+
+            then(result.isError()).isTrue();
+            then(extractTextContent(result.content())).isEqualTo("{\"apiError\":\"denied\"}");
+            then(result.meta())
+                    .isEqualTo(Map.of("mcp/www_authenticate", List.of(challengeFor(HttpStatusCode.valueOf(401)))));
+        }
+
+        @Test
+        void shouldAnnotateForbiddenResultWithChallenge() {
+            var request = new MockHttpServletRequest();
+
+            var result = callApiReturning(403, request, true, Optional.of(challengeProvider()));
+
+            then(result.isError()).isTrue();
+            then(result.meta())
+                    .isEqualTo(Map.of("mcp/www_authenticate", List.of(challengeFor(HttpStatusCode.valueOf(403)))));
+        }
+
+        @Test
+        void shouldNotAnnotateSyntheticUnauthorizedFromCredentialProviderFailure() {
+            CredentialProvider failingCredentialProvider = context -> {
+                throw new IllegalStateException("credential extraction failed");
+            };
+            var request = new MockHttpServletRequest();
+
+            var result = annotatingToolHandler(failingCredentialProvider, true, Optional.of(challengeProvider()))
+                    .handleToolCall(
+                            authAnnotatedOperation(), DecomposedRequestData.empty(), createTestContext(request));
+
+            then(result.isError()).isTrue();
+            then(extractTextContent(result.content())).isEqualTo(EXPECTED_UNAUTHORIZED_ERROR_JSON);
+            then(result.meta()).isNull();
+        }
+
+        @Test
+        void shouldNotAnnotateNonAuthorizationErrors() {
+            var request = new MockHttpServletRequest();
+
+            var result = callApiReturning(500, request, true, Optional.of(challengeProvider()));
+
+            then(result.isError()).isTrue();
+            then(result.meta()).isNull();
+        }
+
+        @Test
+        void shouldNotAnnotateWhenAnnotationIsDisabled() {
+            var request = new MockHttpServletRequest();
+
+            var result = callApiReturning(401, request, false, Optional.of(challengeProvider()));
+
+            then(result.isError()).isTrue();
+            then(result.meta()).isNull();
+        }
+
+        @Test
+        void shouldNotAnnotateWithoutChallengeProvider() {
+            var request = new MockHttpServletRequest();
+
+            var result = callApiReturning(401, request, true, Optional.empty());
+
+            then(result.isError()).isTrue();
+            then(result.meta()).isNull();
+        }
+
+        @Test
+        void shouldNotAnnotateWhenRequestIsNotAvailableInContext() {
+            var result = callApiReturning(401, null, true, Optional.of(challengeProvider()));
+
+            then(result.isError()).isTrue();
+            then(result.meta()).isNull();
+        }
+
+        private McpSchema.CallToolResult callApiReturning(
+                int status,
+                MockHttpServletRequest request,
+                boolean annotateApiAuthErrors,
+                Optional<WwwAuthenticateProvider> wwwAuthenticateProvider) {
+            wireMockServer.stubFor(get(urlPathEqualTo("/auth-annotated"))
+                    .willReturn(aResponse().withStatus(status).withBody("{\"apiError\":\"denied\"}")));
+
+            var context = request != null ? createTestContext(request) : createTestContext();
+            return annotatingToolHandler(
+                            new HttpServletRequestCredentialProvider(), annotateApiAuthErrors, wwwAuthenticateProvider)
+                    .handleToolCall(authAnnotatedOperation(), DecomposedRequestData.empty(), context);
+        }
+
+        private FullOperation authAnnotatedOperation() {
+            return new FullOperation("/auth-annotated", PathItem.HttpMethod.GET, new Operation(), new OpenAPI());
+        }
+
+        private WwwAuthenticateProvider challengeProvider() {
+            var provider = mock(WwwAuthenticateProvider.class);
+            lenient()
+                    .when(provider.buildWwwAuthenticateChallenge(any(), any()))
+                    .thenAnswer(invocation -> challengeFor(invocation.getArgument(1)));
+            return provider;
+        }
+
+        private ToolHandler annotatingToolHandler(
+                CredentialProvider credentialProvider,
+                boolean annotateApiAuthErrors,
+                Optional<WwwAuthenticateProvider> wwwAuthenticateProvider) {
+            var restClient = DownstreamApiRestClients.builder(
+                            "http://localhost:" + wireMockServer.port(), Duration.ofSeconds(2), Duration.ofSeconds(2))
+                    .build();
+            var partialAuthHandler = annotateApiAuthErrors
+                    ? Optional.of(new PartialAuthChallengeHandler(wwwAuthenticateProvider))
+                    : Optional.<PartialAuthChallengeHandler>empty();
+            return new ToolHandler(
+                    restClient,
+                    errorModelWriter,
+                    properties,
+                    new ApiRequestEnricherChain(List.of()),
+                    metricService,
+                    credentialProvider,
+                    progressUpdateProvider,
+                    new ObjectMapper(),
+                    notificationSemaphore::acquire,
+                    partialAuthHandler);
+        }
     }
 }

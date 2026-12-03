@@ -152,6 +152,7 @@ values itself via `PlusAwareUriEncoder` before building the request URI.
 | `CredentialProvider`      | Supply credentials from any source (HTTP header, vault, env, etc.); replace the default bean                             |
 | `ProgressUpdateProvider`  | Controls the `progress`, `total`, and `message` fields of each `notifications/progress` message; replace the default bean |
 | `ResourceContentsConverter` | Converts the downstream response of a resource read into text or base64 blob contents; replace the default bean |
+| `ChallengePlaneResolver`  | Assigns the HTTP or in-band challenge plane per request on the `auto` challenge plane (consumed by `PartialAuthChallengeFilter`); built-in known-client patterns can be overridden by `security.auth.client-hints` rules or bypassed entirely by replacing the default bean |
 
 Important: filters, enrichers, strategies and providers can be implemented by application code, which is outside the
 framework. You will not see those implementations in this project's source code. This is the supported way to extend and
@@ -159,9 +160,40 @@ customize framework functionality. Take **extra care** to maintain backwards com
 
 ### Authentication
 
-Authentication is handled by `InitialAuthenticationFilter`. When `infobip.openapi.mcp.security.auth.enabled: true`,
-every MCP interaction delegates credential validation to the endpoint at `infobip.openapi.mcp.security.auth.auth-url`.
-OAuth support (`OAuthConfiguration`, `OAuthController`) proxies `/.well-known` endpoints to the authorization server.
+`security.auth.enabled` gates credentials through `InitialAuthenticationFilter` against `auth-url`;
+`OAuthConfiguration`/`OAuthController` proxy the `/.well-known` endpoints to the authorization server.
+
+`security.auth.partial: true` does not register that filter at all, makes `auth-url` optional
+(`@AssertTrue` matrix in `AuthProperties`), and makes the backing HTTP API the authorization authority.
+Only `401` and `403` are authorization failures (`AuthChallengeMeta.isAuthorizationFailure`); every other
+API error status passes through as a plain `isError` result. Detection lives exclusively at the
+`ToolHandler` catch site, where the status exists as a code; it feeds `PartialAuthChallengeHandler`
+(`Optional` collaborator), which always returns an `isError` result keeping the raw API body and attaches
+(`AuthChallengeMeta` is that contract):
+
+- `_meta["mcp/www_authenticate"]` — the single auth key: a status-faithful RFC 6750 challenge
+  (`error="invalid_token"` after a `401`, `error="insufficient_scope"` after a `403`, identical
+  instruction text), consumed by in-band hosts and by the filter on upgrade. It is server-composed,
+  so neither clients nor API error bodies can forge it.
+
+`PartialAuthChallengeFilter` (registered when the plane may be HTTP, never effective on the legacy SSE
+protocol) decides delivery per request: a buffered POST response carrying the marker on the effective
+`HTTP` plane is discarded and replaced by a transport `401`/`403` + `WWW-Authenticate` + error model —
+the status recovered from the challenge's `error` parameter (`AuthChallengeMeta` owns the mapping;
+parsing is confined to server-composed values by the structural marker check). Upgrade is possible
+because `BufferingMcpResponse` keeps the real response uncommitted. Otherwise the response passes
+through byte-for-byte as produced. Only POST exchanges are buffered; GET SSE streams are never
+touched. Delivery detection is structural on the server-composed marker only — never add response-body
+heuristics.
+
+On the `in-meta` plane no filter is registered: same attach path, no wrapping or buffering at all.
+`ToolRegistry.composeToolMeta` emits `_meta.securitySchemes` (`noauth` + `oauth2` with discovered scopes)
+whenever the in-band plane is possible; it is the single composition point and must keep merging MCP Apps
+keys with auth keys — do not move auth vocabulary into `AppMeta`.
+
+The `auto` plane routes per request via `ChallengePlaneResolver` (see extensibility table above). It is a
+UX router, not a security control: the backing API stays the authorization authority, and client-supplied
+identity is spoofable by design.
 
 ### Schema Transformation
 

@@ -4,18 +4,23 @@ import static com.infobip.openapi.mcp.autoconfiguration.Qualifiers.AUTHORIZATION
 
 import com.infobip.openapi.mcp.McpRequestContextFactory;
 import com.infobip.openapi.mcp.auth.AuthProperties;
+import com.infobip.openapi.mcp.auth.ChallengePlaneResolver;
 import com.infobip.openapi.mcp.auth.CredentialProvider;
 import com.infobip.openapi.mcp.auth.scope.JwtScopeService;
 import com.infobip.openapi.mcp.auth.scope.WwwAuthenticateProvider;
 import com.infobip.openapi.mcp.auth.web.InitialAuthenticationFilter;
+import com.infobip.openapi.mcp.auth.web.PartialAuthChallengeFilter;
 import com.infobip.openapi.mcp.config.HttpRequestFactories;
 import com.infobip.openapi.mcp.enricher.ApiRequestEnricherChain;
 import com.infobip.openapi.mcp.error.ErrorModelWriter;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerStdioDisabledCondition;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
+import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties.ServerProtocol;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerSseProperties;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -26,13 +31,17 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.web.client.RestClient;
+import tools.jackson.databind.ObjectMapper;
 
 @AutoConfiguration
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @EnableConfigurationProperties(AuthProperties.class)
 @Conditional({AuthEnabledCondition.class, McpServerStdioDisabledCondition.class})
 class AuthConfiguration {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(AuthConfiguration.class);
 
     @Bean
     @Qualifier(AUTHORIZATION_REST_CLIENT_QUALIFIER)
@@ -49,6 +58,7 @@ class AuthConfiguration {
     }
 
     @Bean
+    @Conditional(FullAuthCondition.class)
     public FilterRegistrationBean<InitialAuthenticationFilter> initialAuthenticationFilterRegistration(
             @Qualifier(AUTHORIZATION_REST_CLIENT_QUALIFIER) RestClient restClient,
             AuthProperties authProperties,
@@ -77,7 +87,52 @@ class AuthConfiguration {
         return registration;
     }
 
-    private Collection<String> provideUrlPatterns(
+    /**
+     * Everything that exists only because the backing API, not the framework, decides authorization:
+     * the challenge delivery filter for the planes that may produce HTTP challenges, and the per-request
+     * plane resolver for the AUTO plane.
+     */
+    @Configuration(proxyBeanMethods = false)
+    @Conditional(PartialAuthCondition.class)
+    static class PartialAuthentication {
+
+        @Bean
+        @Conditional(HttpChallengeCapableAuthCondition.class)
+        public FilterRegistrationBean<PartialAuthChallengeFilter> partialAuthChallengeFilterRegistration(
+                AuthProperties authProperties,
+                ErrorModelWriter errorModelWriter,
+                McpServerProperties mcpServerProperties,
+                Optional<McpServerSseProperties> mcpServerSseProperties,
+                Optional<McpServerStreamableHttpProperties> mcpServerStreamableHttpProperties,
+                Optional<ChallengePlaneResolver> challengePlaneResolver) {
+            var registration = new FilterRegistrationBean<>(new PartialAuthChallengeFilter(
+                    authProperties.planeOrDefault(), challengePlaneResolver, errorModelWriter, new ObjectMapper()));
+
+            // the legacy SSE protocol carries tool results on the long-lived GET stream, which must never
+            // be buffered: nothing to upgrade or strip there, so results stay purely in-band instead
+            var sseProtocol = mcpServerProperties.getProtocol() == ServerProtocol.SSE;
+            registration.setEnabled(!sseProtocol);
+            if (sseProtocol) {
+                LOGGER.warn(
+                        "Partial authentication with challenge-plane {} cannot produce HTTP challenges on the SSE"
+                                + " protocol; authorization failures travel in-band as the mcp/www_authenticate key only.",
+                        authProperties.planeOrDefault());
+            }
+
+            registration.setUrlPatterns(
+                    provideUrlPatterns(mcpServerProperties, mcpServerSseProperties, mcpServerStreamableHttpProperties));
+            return registration;
+        }
+
+        @Bean
+        @Conditional(AutoChallengePlaneCondition.class)
+        @ConditionalOnMissingBean
+        public ChallengePlaneResolver challengePlaneResolver(AuthProperties authProperties) {
+            return new ChallengePlaneResolver(authProperties.clientHints(), authProperties.defaultChallengePlane());
+        }
+    }
+
+    private static Collection<String> provideUrlPatterns(
             McpServerProperties mcpServerProperties,
             Optional<McpServerSseProperties> mcpServerSseProperties,
             Optional<McpServerStreamableHttpProperties> mcpServerStreamableHttpProperties) {

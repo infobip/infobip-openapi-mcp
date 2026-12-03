@@ -17,6 +17,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.BDDMockito;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -207,5 +208,71 @@ class WwwAuthenticateProviderTest {
         // Then
         then(actualHeader)
                 .matches("Bearer resource_metadata=\"[^\"]+\", scope=\"[^\"]+\", error=\"insufficient_scope\"");
+    }
+
+    @Test
+    void shouldBuildStatusFaithfulChallengeWithSignInInstructionAndScopes() {
+        // Given
+        var givenWwwAuthenticateProperties = new WwwAuthenticateProperties(UrlSource.API_BASE_URL, false);
+        var givenApiBaseUrl = URI.create("https://api.example.com");
+
+        given(oAuthProperties.wwwAuthenticate()).willReturn(givenWwwAuthenticateProperties);
+        given(apiBaseUrlProvider.get()).willReturn(givenApiBaseUrl);
+        given(scopeDiscoveryService.getDiscoveredScopes()).willReturn(Set.of("zalo:manage"));
+
+        // When
+        var forbiddenChallenge = wwwAuthenticateProviderWithScopeService.buildWwwAuthenticateChallenge(
+                givenRequest, HttpStatusCode.valueOf(403));
+        var unauthorizedChallenge = wwwAuthenticateProviderWithScopeService.buildWwwAuthenticateChallenge(
+                givenRequest, HttpStatusCode.valueOf(401));
+
+        // Then
+        then(forbiddenChallenge)
+                .isEqualTo("Bearer resource_metadata=\"https://api.example.com/.well-known/oauth-protected-resource\","
+                        + " scope=\"zalo:manage\", error=\"insufficient_scope\","
+                        + " error_description=\"You need to provide valid credentials to continue\"");
+        then(unauthorizedChallenge)
+                .isEqualTo("Bearer resource_metadata=\"https://api.example.com/.well-known/oauth-protected-resource\","
+                        + " scope=\"zalo:manage\", error=\"invalid_token\","
+                        + " error_description=\"You need to provide valid credentials to continue\"");
+    }
+
+    @Test
+    void shouldBuildChallengeWithoutScopesWhenScopeServiceAbsent() {
+        // Given
+        var givenWwwAuthenticateProperties = new WwwAuthenticateProperties(UrlSource.API_BASE_URL, false);
+        var givenApiBaseUrl = URI.create("https://api.example.com");
+
+        given(oAuthProperties.wwwAuthenticate()).willReturn(givenWwwAuthenticateProperties);
+        given(apiBaseUrlProvider.get()).willReturn(givenApiBaseUrl);
+
+        // When
+        var actualChallenge = wwwAuthenticateProviderWithoutScopeService.buildWwwAuthenticateChallenge(
+                givenRequest, HttpStatusCode.valueOf(401));
+
+        // Then
+        then(actualChallenge).doesNotContain("scope=");
+        then(actualChallenge)
+                .endsWith(
+                        ", error=\"invalid_token\", error_description=\"You need to provide valid credentials to continue\"");
+    }
+
+    @Test
+    void shouldNotIncludeErrorDescriptionInPlainHeader() {
+        // Given
+        var givenWwwAuthenticateProperties = new WwwAuthenticateProperties(UrlSource.API_BASE_URL, false);
+        var givenApiBaseUrl = URI.create("https://api.example.com");
+
+        given(oAuthProperties.wwwAuthenticate()).willReturn(givenWwwAuthenticateProperties);
+        given(apiBaseUrlProvider.get()).willReturn(givenApiBaseUrl);
+
+        // When
+        var plainHeader = wwwAuthenticateProviderWithoutScopeService.buildWwwAuthenticateHeader(givenRequest);
+        var scopeErrorHeader =
+                wwwAuthenticateProviderWithoutScopeService.buildWwwAuthenticateHeaderWithScopeError(givenRequest);
+
+        // Then
+        then(plainHeader).doesNotContain("error_description=");
+        then(scopeErrorHeader).doesNotContain("error_description=");
     }
 }
