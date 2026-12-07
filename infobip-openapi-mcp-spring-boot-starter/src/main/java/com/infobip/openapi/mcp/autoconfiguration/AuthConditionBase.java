@@ -19,19 +19,20 @@ abstract class AuthConditionBase implements Condition {
     }
 
     /**
-     * Whether {@link AuthProperties#partial} is set; read as a boolean, so no value-spelling concerns.
+     * Whether {@link AuthProperties.Partial#enabled()} is set; read as a boolean, so no value-spelling
+     * concerns.
      */
     protected boolean isPartialAuth(ConditionContext context) {
         return Boolean.TRUE.equals(
-                context.getEnvironment().getProperty(AuthProperties.PREFIX + ".partial", Boolean.class, false));
+                context.getEnvironment().getProperty(AuthProperties.PREFIX + ".partial.enabled", Boolean.class, false));
     }
 
     /**
-     * The configured {@link AuthProperties#challengePlane} with the partial-auth default applied.
+     * The configured {@code partial.challenge-plane} with the partial-auth default applied.
      */
     protected ChallengePlanePreference boundChallengePlane(ConditionContext context) {
         return Binder.get(context.getEnvironment())
-                .bind(AuthProperties.PREFIX + ".challenge-plane", ChallengePlanePreference.class)
+                .bind(AuthProperties.PREFIX + ".partial.challenge-plane", ChallengePlanePreference.class)
                 .orElse(ChallengePlanePreference.AUTO);
     }
 }

@@ -208,7 +208,7 @@ class OpenApiMcpConfiguration {
             Optional<AuthProperties> authProperties,
             Optional<WwwAuthenticateProvider> wwwAuthenticateProvider) {
         var partialAuthHandler = authProperties
-                .filter(AuthProperties::partial)
+                .filter(auth -> auth.partial().enabled())
                 .map(p -> new PartialAuthChallengeHandler(wwwAuthenticateProvider));
         return new ToolHandler(
                 restClient,

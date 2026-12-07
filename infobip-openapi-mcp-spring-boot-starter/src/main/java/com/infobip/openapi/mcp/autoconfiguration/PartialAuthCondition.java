@@ -5,7 +5,7 @@ import org.springframework.core.type.AnnotatedTypeMetadata;
 
 /**
  * Matches when the backing HTTP API decides authorization per call
- * ({@code infobip.openapi.mcp.security.auth.partial}).
+ * ({@code infobip.openapi.mcp.security.auth.partial.enabled}).
  */
 class PartialAuthCondition extends AuthConditionBase {
 

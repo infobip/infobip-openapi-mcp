@@ -9,10 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Optional partial authentication (`infobip.openapi.mcp.security.auth.partial: true`) for servers where only some
+- Optional partial authentication (`infobip.openapi.mcp.security.auth.partial.enabled: true`) for servers where only some
   operations require login: no upfront credential validation happens (`auth-url` becomes optional), public operations
   work for anonymous clients, and a tool call the backing API rejects with `401`/`403` becomes an authorization
-  challenge that triggers the client's login flow. `security.auth.challenge-plane` selects how the challenge is
+  challenge that triggers the client's login flow. `security.auth.partial.challenge-plane` selects how the challenge is
   delivered:
   - `http`: a transport `401`/`403` with `WWW-Authenticate`, delivered whenever the response can still be rewritten
     (STATELESS and STREAMABLE protocols).
@@ -22,9 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `_meta.securitySchemes` in `tools/list`, resolved per operation from the specification's own security
     declarations (`noauth` where the operation is declared public, `oauth2` carrying the operation's scopes plus
     mandatory scopes where it references an OAuth2 or OpenID Connect scheme); works on every HTTP transport.
-  - `auto` (default): the plane is chosen per request from `security.auth.client-hints` patterns matched against the
+  - `auto` (default): the plane is chosen per request from `security.auth.partial.client-hints` patterns matched against the
     client's HTTP `User-Agent`, extended by built-in patterns for well-known hosts (Claude-family clients get the
-    HTTP plane, OpenAI clients the in-band one), with `default-challenge-plane` (default `IN_META`) for unmatched
+    HTTP plane, OpenAI clients the in-band one), with `security.auth.partial.default-challenge-plane` (default `IN_META`) for unmatched
     clients.
   The in-band `_meta` keys implement draft proposals and connector conventions (SEP-1488, SEP-1489) whose shape may
   still change; plane routing is a UX decision, not a security control, and the backing API stays the authorization

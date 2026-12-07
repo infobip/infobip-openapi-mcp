@@ -152,7 +152,7 @@ values itself via `PlusAwareUriEncoder` before building the request URI.
 | `CredentialProvider`      | Supply credentials from any source (HTTP header, vault, env, etc.); replace the default bean                             |
 | `ProgressUpdateProvider`  | Controls the `progress`, `total`, and `message` fields of each `notifications/progress` message; replace the default bean |
 | `ResourceContentsConverter` | Converts the downstream response of a resource read into text or base64 blob contents; replace the default bean |
-| `ChallengePlaneResolver`  | Assigns the HTTP or in-band challenge plane per request on the `auto` challenge plane (consumed by `PartialAuthChallengeFilter`); built-in known-client patterns can be overridden by `security.auth.client-hints` rules or bypassed entirely by replacing the default bean |
+| `ChallengePlaneResolver`  | Assigns the HTTP or in-band challenge plane per request on the `auto` challenge plane (consumed by `PartialAuthChallengeFilter`); built-in known-client patterns can be overridden by `security.auth.partial.client-hints` rules or bypassed entirely by replacing the default bean |
 
 Important: filters, enrichers, strategies and providers can be implemented by application code, which is outside the
 framework. You will not see those implementations in this project's source code. This is the supported way to extend and
@@ -163,7 +163,7 @@ customize framework functionality. Take **extra care** to maintain backwards com
 `security.auth.enabled` gates credentials through `InitialAuthenticationFilter` against `auth-url`;
 `OAuthConfiguration`/`OAuthController` proxy the `/.well-known` endpoints to the authorization server.
 
-`security.auth.partial: true` does not register that filter at all, makes `auth-url` optional
+`security.auth.partial.enabled: true` does not register that filter at all, makes `auth-url` optional
 (`@AssertTrue` matrix in `AuthProperties`), and makes the backing HTTP API the authorization authority.
 Only `401` and `403` are authorization failures (`AuthChallengeMeta.isAuthorizationFailure`); every other
 API error status passes through as a plain `isError` result. Detection lives exclusively at the

@@ -22,10 +22,10 @@ import org.springframework.test.context.TestPropertySource;
 @ActiveProfiles({"integration", "integration-security"})
 @TestPropertySource(
         properties = {
-            "infobip.openapi.mcp.security.auth.partial=true",
-            "infobip.openapi.mcp.security.auth.challenge-plane=auto",
-            "infobip.openapi.mcp.security.auth.client-hints[0].user-agent-pattern=^java",
-            "infobip.openapi.mcp.security.auth.client-hints[0].plane=HTTP",
+            "infobip.openapi.mcp.security.auth.partial.enabled=true",
+            "infobip.openapi.mcp.security.auth.partial.challenge-plane=auto",
+            "infobip.openapi.mcp.security.auth.partial.client-hints[0].user-agent-pattern=^java",
+            "infobip.openapi.mcp.security.auth.partial.client-hints[0].plane=HTTP",
             "infobip.openapi.mcp.security.auth.oauth.www-authenticate.url-source=api_base_url",
             "infobip.openapi.mcp.security.auth.oauth.www-authenticate.include-mcp-endpoint=false",
             "spring.ai.mcp.server.protocol = streamable"

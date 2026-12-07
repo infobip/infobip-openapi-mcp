@@ -128,7 +128,9 @@ class AuthConfiguration {
         @Conditional(AutoChallengePlaneCondition.class)
         @ConditionalOnMissingBean
         public ChallengePlaneResolver challengePlaneResolver(AuthProperties authProperties) {
-            return new ChallengePlaneResolver(authProperties.clientHints(), authProperties.defaultChallengePlane());
+            return new ChallengePlaneResolver(
+                    authProperties.partial().clientHints(),
+                    authProperties.partial().defaultChallengePlane());
         }
     }
 

@@ -19,13 +19,13 @@ class AuthPropertiesTest {
     void shouldApplyDefaultsForOptionalValues() {
         var properties = properties(true, URI.create("http://api/validate"), false, null, null, null);
 
-        then(properties.partial()).isFalse();
-        then(properties.challengePlane()).isNull();
+        then(properties.partial().enabled()).isFalse();
+        then(properties.partial().challengePlane()).isNull();
         then(properties.planeOrDefault()).isEqualTo(AUTO);
         then(properties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
         then(properties.readTimeout()).isEqualTo(Duration.ofSeconds(5));
-        then(properties.clientHints()).isEmpty();
-        then(properties.defaultChallengePlane()).isEqualTo(ChallengePlane.IN_META);
+        then(properties.partial().clientHints()).isEmpty();
+        then(properties.partial().defaultChallengePlane()).isEqualTo(ChallengePlane.IN_META);
     }
 
     @Test
@@ -71,7 +71,7 @@ class AuthPropertiesTest {
         var notPartialWithHints = properties(true, URI.create("http://api/validate"), false, null, hints, null);
 
         then(auto.isClientHintsConsistentWithPlane()).isTrue();
-        then(auto.defaultChallengePlane()).isEqualTo(ChallengePlane.HTTP);
+        then(auto.partial().defaultChallengePlane()).isEqualTo(ChallengePlane.HTTP);
         then(autoDefaulted.isClientHintsConsistentWithPlane()).isTrue();
         then(fixedPlaneWithHints.isClientHintsConsistentWithPlane()).isFalse();
         then(notPartialWithHints.isClientHintsConsistentWithPlane()).isFalse();
@@ -83,7 +83,7 @@ class AuthPropertiesTest {
 
         assertThatExceptionOfType(IllegalArgumentException.class)
                 .isThrownBy(() -> properties(true, null, true, AUTO, hints, null))
-                .withMessageContaining("infobip.openapi.mcp.security.auth.client-hints[0].user-agent-pattern")
+                .withMessageContaining("infobip.openapi.mcp.security.auth.partial.client-hints[0].user-agent-pattern")
                 .withMessageContaining("claude([");
     }
 
@@ -119,6 +119,12 @@ class AuthPropertiesTest {
             List<AuthProperties.ChallengeHint> clientHints,
             @Nullable ChallengePlane defaultChallengePlane) {
         return new AuthProperties(
-                enabled, authUrl, null, null, false, null, partial, challengePlane, clientHints, defaultChallengePlane);
+                enabled,
+                authUrl,
+                null,
+                null,
+                false,
+                null,
+                new AuthProperties.Partial(partial, challengePlane, defaultChallengePlane, clientHints));
     }
 }
