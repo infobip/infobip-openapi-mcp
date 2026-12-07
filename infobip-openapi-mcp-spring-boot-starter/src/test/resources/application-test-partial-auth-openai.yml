@@ -18,8 +18,9 @@ infobip:
       security:
         auth:
           enabled: true
-          partial: true
-          challenge-plane: in-meta
+          partial:
+            enabled: true
+            challenge-plane: in-meta
           connect-timeout: PT2S
           read-timeout: PT2S
           override-external-response: false

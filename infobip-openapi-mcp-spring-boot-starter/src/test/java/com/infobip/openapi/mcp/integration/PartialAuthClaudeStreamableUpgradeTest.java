@@ -21,8 +21,8 @@ import org.springframework.test.context.TestPropertySource;
 @ActiveProfiles({"integration", "integration-security"})
 @TestPropertySource(
         properties = {
-            "infobip.openapi.mcp.security.auth.partial=true",
-            "infobip.openapi.mcp.security.auth.challenge-plane=http",
+            "infobip.openapi.mcp.security.auth.partial.enabled=true",
+            "infobip.openapi.mcp.security.auth.partial.challenge-plane=http",
             "infobip.openapi.mcp.security.auth.oauth.www-authenticate.url-source=api_base_url",
             "spring.ai.mcp.server.protocol = streamable"
         })

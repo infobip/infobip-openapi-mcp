@@ -297,8 +297,8 @@ endpoint on the API.
 
 Some APIs protect only a subset of their operations. For such APIs the full-auth model above is too coarse: an
 anonymous client could legitimately list and call the public operations, but it is rejected before ever reaching them.
-Setting `infobip.openapi.mcp.security.auth.partial: true` switches the framework to a model where the backing HTTP
-API itself decides, per tool call, whether authorization is required. `infobip.openapi.mcp.security.auth.challenge-plane`
+Setting `infobip.openapi.mcp.security.auth.partial.enabled: true` switches the framework to a model where the backing HTTP
+API itself decides, per tool call, whether authorization is required. `infobip.openapi.mcp.security.auth.partial.challenge-plane`
 then picks how an authorization failure reaches the MCP client — `http`, `in-meta`, or `auto` (the default, per-request
 selection).
 
@@ -327,7 +327,7 @@ recommended so the generated challenges point clients at the authorization serve
 #### Mixed authentication
 
 Hosts such as the ChatGPT connectors do not act on HTTP `401` challenges that arrive mid-conversation; they read
-authorization hints from the MCP layer instead. `challenge-plane: in-meta` (with `partial: true`)
+authorization hints from the MCP layer instead. `challenge-plane: in-meta` (with `partial.enabled: true`)
 serves those hosts with the same API-decides model as the HTTP plane — credentials are neither required nor validated
 upfront, `auth-url` is never consulted, and public operations work for anonymous clients — but the challenge travels
 in-band, on the tool result:
@@ -362,7 +362,7 @@ the live reload re-registers the tools.
 #### Automatic challenge plane selection
 
 A single deployment often serves both kinds of host at once: a Claude-styled client that logs in on an HTTP `401` and a
-ChatGPT connector that waits for the in-band `_meta` challenge. `challenge-plane: auto` — the default once `partial: true` is
+ChatGPT connector that waits for the in-band `_meta` challenge. `challenge-plane: auto` — the default once `partial.enabled: true` is
 set — keeps the API-decides model of the fixed planes, but chooses the delivery plane of every authorization failure
 per request:
 
@@ -380,14 +380,15 @@ per request:
 ```yaml
 infobip.openapi.mcp.security.auth:
   enabled: true
-  partial: true
-  challenge-plane: auto
-  default-challenge-plane: IN_META
-  client-hints:
-    - user-agent-pattern: "my-corp-gateway/.*"
-      plane: HTTP
-    - user-agent-pattern: "^claude"
-      plane: HTTP
+  partial:
+    enabled: true
+    challenge-plane: auto
+    default-challenge-plane: IN_META
+    client-hints:
+      - user-agent-pattern: "my-corp-gateway/.*"
+        plane: HTTP
+      - user-agent-pattern: "^claude"
+        plane: HTTP
 ```
 
 A hint applies when its pattern is found (case-insensitively) in the request's `User-Agent` header; a hint without a
@@ -856,12 +857,12 @@ kept as a fallback for clients without MCP Apps support.
 | `infobip.openapi.mcp.live-reload.cron-expression`                                  | Cron expression for scheduling OpenAPI specification reload attempts. Uses Spring's cron format (6 fields: second, minute, hour, day-of-month, month, day-of-week). Requires `@EnableScheduling` on your application.                                                                                                                                                                                      | `0 */10 * * * *`               |
 | `infobip.openapi.mcp.live-reload.max-retries`                                      | Maximum number of reload attempts per scheduled execution. The loop terminates early on the first successful reload. Retries only occur on failure, using exponential backoff.                                                                                                                                                                                                                             | `3`                            |
 | `infobip.openapi.mcp.security.auth.enabled`                                        | Enable API authentication. Default is false.                                                                                                                                                                                                                                                                                                                                                               | `false`                        | 
-| `infobip.openapi.mcp.security.auth.partial`                                        | Let the backing HTTP API decide authorization per tool call instead of validating every request against `auth-url` before it reaches the MCP transport. No upfront credential validation happens, public operations work for anonymous clients, and `auth-url` becomes optional. Requires `security.auth.enabled`. |
-| `infobip.openapi.mcp.security.auth.challenge-plane`                                | With `partial`, how the authorization-failure statuses (listed in Partial authentication) reach the client: `http` answers with a transport `401`/`403` + `WWW-Authenticate`, `in-meta` carries the challenge in the tool result `_meta` (with the `securitySchemes` advertisement), `auto` chooses the plane per request from `client-hints`. Must stay unset without `partial`. |
-| `infobip.openapi.mcp.security.auth.client-hints[n].user-agent-pattern`             | Regular expression searched (case-insensitively) in the request's `User-Agent` header, with `partial` and the `auto` challenge plane only. Hints are evaluated in order, before the built-in known-client patterns; a hint without a pattern is inert. Rejected otherwise.                                                                                                                                                                                                                                            | `-`                            |
-| `infobip.openapi.mcp.security.auth.client-hints[n].plane`                          | Plane the authorization failures of matching requests take: `HTTP` (transport challenge) or `IN_META` (in-band `_meta` challenge); see Partial authentication.                                                                                                                                                                                                                            | `-`                            |
-| `infobip.openapi.mcp.security.auth.default-challenge-plane`                        | Plane used on the `auto` challenge plane when no hint matches.                                                                                                                                                                                                                                                                                                                                                                                                         | `IN_META`                      |
-| `infobip.openapi.mcp.security.auth.auth-url`                                       | The API endpoint URL to validate credentials against. Required unless `partial` is set, in which case it is never consulted.                                                                                                                                                                                                                                                                                                                   | `-`                            |
+| `infobip.openapi.mcp.security.auth.partial.enabled`                                | Let the backing HTTP API decide authorization per tool call instead of validating every request against `auth-url` before it reaches the MCP transport. No upfront credential validation happens, public operations work for anonymous clients, and `auth-url` becomes optional. Requires `security.auth.enabled`. |
+| `infobip.openapi.mcp.security.auth.partial.challenge-plane`                        | With `partial.enabled`, how the authorization-failure statuses (listed in Partial authentication) reach the client: `http` answers with a transport `401`/`403` + `WWW-Authenticate`, `in-meta` carries the challenge in the tool result `_meta` (with the `securitySchemes` advertisement), `auto` chooses the plane per request from `client-hints`. Requires `partial.enabled`. |
+| `infobip.openapi.mcp.security.auth.partial.client-hints[n].user-agent-pattern`     | Regular expression searched (case-insensitively) in the request's `User-Agent` header, with `partial.enabled` and the `auto` challenge plane only. Hints are evaluated in order, before the built-in known-client patterns; a hint without a pattern is inert. Rejected otherwise.                                                                                                                                                                                                                                            | `-`                            |
+| `infobip.openapi.mcp.security.auth.partial.client-hints[n].plane`                  | Plane the authorization failures of matching requests take: `HTTP` (transport challenge) or `IN_META` (in-band `_meta` challenge); see Partial authentication.                                                                                                                                                                                                                            | `-`                            |
+| `infobip.openapi.mcp.security.auth.partial.default-challenge-plane`                | Plane used on the `auto` challenge plane when no hint matches.                                                                                                                                                                                                                                                                                                                                                                                                         | `IN_META`                      |
+| `infobip.openapi.mcp.security.auth.auth-url`                                       | The API endpoint URL to validate credentials against. Required unless `partial.enabled` is set, in which case it is never consulted.                                                                                                                                                                                                                                                                                                                   | `-`                            |
 | `infobip.openapi.mcp.security.auth.connect-timeout`                                | Connection timeout for the validation API call. Default is 5 seconds.                                                                                                                                                                                                                                                                                                                                      | 5 seconds                      |
 | `infobip.openapi.mcp.security.auth.read-timeout`                                   | Read timeout for the validation API call. Default is 5 seconds.                                                                                                                                                                                                                                                                                                                                            | 5 seconds                      |
 | `infobip.openapi.mcp.security.auth.override-external-response`                     | Whether to override the external response with the internal one. This is useful for cases where you want to control the response format or content returned to the client. If set to true, the response will be overridden by the model provided by `com.infobip.openapi.mcp.error.ErrorModelProvider`. Default is false.                                                                                  | `false`                        |

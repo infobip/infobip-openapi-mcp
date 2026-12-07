@@ -21,8 +21,8 @@ class PartialAuthClaudeAuthUrlOptionalTest extends OpenApiTestBase {
     void shouldStartWithoutAuthUrlAndRegisterDeliveryFilterOnly() {
         // Then
         var authProperties = applicationContext.getBean(AuthProperties.class);
-        then(authProperties.partial()).isTrue();
-        then(authProperties.challengePlane()).isEqualTo(AuthProperties.ChallengePlanePreference.HTTP);
+        then(authProperties.partial().enabled()).isTrue();
+        then(authProperties.partial().challengePlane()).isEqualTo(AuthProperties.ChallengePlanePreference.HTTP);
         then(authProperties.authUrl()).isNull();
         var registeredFilters = applicationContext.getBeansOfType(FilterRegistrationBean.class).values().stream()
                 .map(FilterRegistrationBean::getFilter)

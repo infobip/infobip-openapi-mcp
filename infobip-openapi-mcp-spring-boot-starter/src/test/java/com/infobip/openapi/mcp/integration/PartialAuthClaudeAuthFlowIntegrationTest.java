@@ -21,8 +21,8 @@ import org.springframework.test.context.TestPropertySource;
 @ActiveProfiles({"integration", "integration-security"})
 @TestPropertySource(
         properties = {
-            "infobip.openapi.mcp.security.auth.partial=true",
-            "infobip.openapi.mcp.security.auth.challenge-plane=http",
+            "infobip.openapi.mcp.security.auth.partial.enabled=true",
+            "infobip.openapi.mcp.security.auth.partial.challenge-plane=http",
             "spring.ai.mcp.server.protocol = stateless"
         })
 class PartialAuthClaudeAuthFlowIntegrationTest extends PartialAuthIntegrationTestBase {
