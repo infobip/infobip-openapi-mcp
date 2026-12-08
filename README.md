@@ -293,6 +293,107 @@ defined in an externalized configuration property `infobip.openapi.mcp.security.
 security is enabled. The framework will pass any `Authorization` header from the inbound MCP request to the `auth-url`
 endpoint on the API.
 
+#### Partial authentication
+
+Some APIs protect only a subset of their operations. For such APIs the full-auth model above is too coarse: an
+anonymous client could legitimately list and call the public operations, but it is rejected before ever reaching them.
+Setting `infobip.openapi.mcp.security.auth.partial.enabled: true` switches the framework to a model where the backing HTTP
+API itself decides, per tool call, whether authorization is required. `infobip.openapi.mcp.security.auth.partial.challenge-plane`
+then picks how an authorization failure reaches the MCP client — `http`, `in-meta`, or `auto` (the default, per-request
+selection).
+
+The statuses treated as authorization failures are the same on every plane and are listed here once: an API answer to
+a tool call counts as an authorization failure only when its status is `401` (no credential valid for the operation) or
+`403` (credential lacks what the operation requires); both trigger the challenge. Every other error status passes
+through as a plain tool error result carrying the API's own body — no challenge, no upgrade.
+
+With `challenge-plane: http`:
+
+- The framework no longer validates credentials upfront; `auth-url` is not consulted (and does not need to be
+  configured). Any `Authorization` header received from the client is still forwarded to the API untouched.
+- Public operations work for anonymous clients, exactly like they do when security is disabled.
+- When the API rejects a tool call (see the status list above), the framework answers the MCP client with an HTTP
+  `401`/`403` response carrying the `WWW-Authenticate` header (with OAuth metadata, if configured), which is what triggers the
+  login flow in MCP clients. After the client obtains credentials through the authorization server, the same call
+  succeeds.
+
+The challenge is composed onto the tool result and upgraded to the HTTP plane by the framework's delivery filter while
+the response is still uncommitted; this works on the STATELESS and on the STREAMABLE transport protocol alike. Where
+an upgrade is impossible — exchanges whose response was already committed, such as legacy SSE `202` deliveries — the
+tool result instead carries the challenge in its `_meta` as `mcp/www_authenticate`, so the client can still discover
+the login entry point. Enabling OAuth (`infobip.openapi.mcp.security.auth.oauth.enabled`) alongside the HTTP plane is
+recommended so the generated challenges point clients at the authorization server.
+
+#### Mixed authentication
+
+Hosts such as the ChatGPT connectors do not act on HTTP `401` challenges that arrive mid-conversation; they read
+authorization hints from the MCP layer instead. `challenge-plane: in-meta` (with `partial.enabled: true`)
+serves those hosts with the same API-decides model as the HTTP plane — credentials are neither required nor validated
+upfront, `auth-url` is never consulted, and public operations work for anonymous clients — but the challenge travels
+in-band, on the tool result:
+
+- When the API rejects a tool call (see the status list above), the result stays an MCP-level error (`isError`) with
+  the API's own error body, carrying the challenge as `_meta["mcp/www_authenticate"]` — status-faithful, with
+  `error="invalid_token"` after a `401` and `error="insufficient_scope"` after a `403`.
+- Each tool advertises its authentication options via `_meta.securitySchemes` in `tools/list`, resolved per operation
+  from the specification's own security declarations: the `noauth` option is offered for operations the spec permits
+  anonymous calls to (a silent or empty security requirement), while `oauth2` is offered for operations referencing an
+  OAuth2 or OpenID Connect scheme — carrying that operation's own scopes, plus any configured mandatory scopes — or for
+  deployments that configure mandatory scopes at all. Mixed-authentication hosts can thus call public operations
+  anonymously and offer linking exactly where login is required.
+- Because the signal rides on the MCP result and no delivery filter is registered on this plane, no HTTP response
+  is ever rewritten and no response buffering takes place — the flow is byte-for-byte the plain MCP flow on every
+  transport.
+
+The two `_meta` keys implement draft proposals and connector conventions, not ratified MCP specification text:
+`securitySchemes` follows [SEP-1488][25], an open proposal whose shape is still under active revision, while
+`mcp/www_authenticate` follows [SEP-1489][26], which was closed in favor of the HTTP-plane step-up flow that landed
+in the 2025-11-25 authorization specification. The host behavior behind both keys — how ChatGPT connectors consume
+them — is documented by OpenAI [in its connector authentication guide][27]. Until the vocabulary is ratified, the
+shape of these keys may change.
+
+Since this plane never answers `401`, hosts that trigger their login flow from the transport-level challenge only
+(for example Claude's lazy sign-in) will not be triggered; the planes are mutually exclusive and the choice is made
+per deployment (use `auto` to serve both kinds of host). Enabling OAuth
+(`infobip.openapi.mcp.security.auth.oauth.enabled`) is required on this plane: it provides the challenges and the
+scope set, and the framework warns at startup when it is absent. Flipping the plane changes the tools' `_meta`, so
+the live reload re-registers the tools.
+
+#### Automatic challenge plane selection
+
+A single deployment often serves both kinds of host at once: a Claude-styled client that logs in on an HTTP `401` and a
+ChatGPT connector that waits for the in-band `_meta` challenge. `challenge-plane: auto` — the default once `partial.enabled: true` is
+set — keeps the API-decides model of the fixed planes, but chooses the delivery plane of every authorization failure
+per request:
+
+- Client identity is read from the HTTP `User-Agent` header and matched against the configured `client-hints` rules
+  (evaluated in order) and then against built-in patterns for well-known hosts (`claude`-styled user agents get the
+  HTTP plane, `openai-mcp` and `codex-mcp-client` the in-band plane). A request no rule matches gets the
+  `default-challenge-plane`, which defaults to the safer `IN_META`.
+- Requests on the `HTTP` plane behave exactly like `challenge-plane: http` (a transport `401`/`403` whenever the
+  response can still be rewritten, the in-band challenge otherwise), requests on the `IN_META` plane exactly like
+  `challenge-plane: in-meta`, including the per-operation `securitySchemes` advertisement (draft proposals, see
+  Mixed authentication).
+- This routing is a user-experience decision, never an authorization one: the backing API stays the authority in every
+  mode, and client-supplied identity must not be trusted with it.
+
+```yaml
+infobip.openapi.mcp.security.auth:
+  enabled: true
+  partial:
+    enabled: true
+    challenge-plane: auto
+    default-challenge-plane: IN_META
+    client-hints:
+      - user-agent-pattern: "my-corp-gateway/.*"
+        plane: HTTP
+      - user-agent-pattern: "^claude"
+        plane: HTTP
+```
+
+A hint applies when its pattern is found (case-insensitively) in the request's `User-Agent` header; a hint without a
+pattern is inert. Hints are rejected unless the plane is `auto`.
+
 #### OAuth
 
 MCP specification defines a flow for automatic [authorization server discovery][13]. One of the requirements is that MCP
@@ -756,7 +857,12 @@ kept as a fallback for clients without MCP Apps support.
 | `infobip.openapi.mcp.live-reload.cron-expression`                                  | Cron expression for scheduling OpenAPI specification reload attempts. Uses Spring's cron format (6 fields: second, minute, hour, day-of-month, month, day-of-week). Requires `@EnableScheduling` on your application.                                                                                                                                                                                      | `0 */10 * * * *`               |
 | `infobip.openapi.mcp.live-reload.max-retries`                                      | Maximum number of reload attempts per scheduled execution. The loop terminates early on the first successful reload. Retries only occur on failure, using exponential backoff.                                                                                                                                                                                                                             | `3`                            |
 | `infobip.openapi.mcp.security.auth.enabled`                                        | Enable API authentication. Default is false.                                                                                                                                                                                                                                                                                                                                                               | `false`                        | 
-| `infobip.openapi.mcp.security.auth.auth-url`                                       | The API endpoint URL to validate credentials against.                                                                                                                                                                                                                                                                                                                                                      | `-`                            |
+| `infobip.openapi.mcp.security.auth.partial.enabled`                                | Let the backing HTTP API decide authorization per tool call instead of validating every request against `auth-url` before it reaches the MCP transport. No upfront credential validation happens, public operations work for anonymous clients, and `auth-url` becomes optional. Requires `security.auth.enabled`. |
+| `infobip.openapi.mcp.security.auth.partial.challenge-plane`                        | With `partial.enabled`, how the authorization-failure statuses (listed in Partial authentication) reach the client: `http` answers with a transport `401`/`403` + `WWW-Authenticate`, `in-meta` carries the challenge in the tool result `_meta` (with the `securitySchemes` advertisement), `auto` chooses the plane per request from `client-hints`. Requires `partial.enabled`. |
+| `infobip.openapi.mcp.security.auth.partial.client-hints[n].user-agent-pattern`     | Regular expression searched (case-insensitively) in the request's `User-Agent` header, with `partial.enabled` and the `auto` challenge plane only. Hints are evaluated in order, before the built-in known-client patterns; a hint without a pattern is inert. Rejected otherwise.                                                                                                                                                                                                                                            | `-`                            |
+| `infobip.openapi.mcp.security.auth.partial.client-hints[n].plane`                  | Plane the authorization failures of matching requests take: `HTTP` (transport challenge) or `IN_META` (in-band `_meta` challenge); see Partial authentication.                                                                                                                                                                                                                            | `-`                            |
+| `infobip.openapi.mcp.security.auth.partial.default-challenge-plane`                | Plane used on the `auto` challenge plane when no hint matches.                                                                                                                                                                                                                                                                                                                                                                                                         | `IN_META`                      |
+| `infobip.openapi.mcp.security.auth.auth-url`                                       | The API endpoint URL to validate credentials against. Required unless `partial.enabled` is set, in which case it is never consulted.                                                                                                                                                                                                                                                                                                                   | `-`                            |
 | `infobip.openapi.mcp.security.auth.connect-timeout`                                | Connection timeout for the validation API call. Default is 5 seconds.                                                                                                                                                                                                                                                                                                                                      | 5 seconds                      |
 | `infobip.openapi.mcp.security.auth.read-timeout`                                   | Read timeout for the validation API call. Default is 5 seconds.                                                                                                                                                                                                                                                                                                                                            | 5 seconds                      |
 | `infobip.openapi.mcp.security.auth.override-external-response`                     | Whether to override the external response with the internal one. This is useful for cases where you want to control the response format or content returned to the client. If set to true, the response will be overridden by the model provided by `com.infobip.openapi.mcp.error.ErrorModelProvider`. Default is false.                                                                                  | `false`                        |
@@ -846,3 +952,9 @@ This project is licensed under the [MIT License](LICENSE).
 [23]: https://modelcontextprotocol.io/extensions/client-matrix "MCP Apps client support matrix"
 
 [24]: https://github.com/modelcontextprotocol/java-sdk/issues/999 "MCP Java SDK issue #999 — extension capability support"
+
+[25]: https://github.com/modelcontextprotocol/modelcontextprotocol/issues/1488 "SEP-1488: securitySchemes in Tool Metadata for Mixed-Auth Servers (draft proposal)"
+
+[26]: https://github.com/modelcontextprotocol/modelcontextprotocol/issues/1489 "SEP-1489: Tool Error Responses for Triggering OAuth Flows (draft proposal, closed)"
+
+[27]: https://developers.openai.com/plugins/build/auth "ChatGPT connector authentication behavior (OpenAI docs)"
