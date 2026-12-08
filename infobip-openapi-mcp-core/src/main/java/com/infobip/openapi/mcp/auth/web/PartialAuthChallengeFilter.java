@@ -35,8 +35,9 @@ import tools.jackson.databind.ObjectMapper;
  * <p>Only {@code POST} exchanges are inspected: GET SSE streams are long-lived and must never be buffered.
  * Detection is structural (the server-composed result {@code _meta} marker), never heuristic matching of
  * error text; the byte-level check for the marker key only gates parsing, it never triggers on its own.
- * The upgraded response's status is recovered from the {@code error} parameter of the challenge value —
- * a parse of text this server composed at the catch site, confined to that by the structural marker check.
+ * The upgraded response's status is recovered from the challenge value by recognizing the exact
+ * {@code error} parameter fragments this server composed at the catch site — see
+ * {@link AuthChallengeMeta#statusOfComposedChallenge(String)}.
  */
 public class PartialAuthChallengeFilter extends OncePerRequestFilter {
 
@@ -160,8 +161,9 @@ public class PartialAuthChallengeFilter extends OncePerRequestFilter {
 
     /**
      * Structural marker check on one JSON document: a JSON-RPC response object whose {@code result._meta}
-     * carries a {@value AuthChallengeMeta#CLIENT_KEY} array with at least one string value whose
-     * {@code error} parameter is one this server composes; anything else is not ours.
+     * carries a {@value AuthChallengeMeta#CLIENT_KEY} array with at least one string value; the upgrade
+     * status comes from {@link AuthChallengeMeta#statusOfComposedChallenge(String)}, which recognizes only
+     * the parameter fragments this server composes — anything else is not ours.
      */
     private Optional<Challenge> parseChallenge(String json) {
         var meta = parseMeta(json);
@@ -177,56 +179,8 @@ public class PartialAuthChallengeFilter extends OncePerRequestFilter {
         if (wwwAuthenticate.isEmpty()) {
             return Optional.empty();
         }
-        return AuthChallengeMeta.statusForChallengeError(errorParameter(wwwAuthenticate.getFirst()))
+        return AuthChallengeMeta.statusOfComposedChallenge(wwwAuthenticate.getFirst())
                 .map(status -> new Challenge(status.value(), List.copyOf(wwwAuthenticate)));
-    }
-
-    /**
-     * Reads one RFC 7235 {@code key="value"} parameter out of a composed {@code Bearer} challenge,
-     * honoring quoted strings (with backslash escapes) so commas inside {@code error_description}
-     * cannot split parameters. Input is always a value this server composed itself.
-     */
-    private static @Nullable String errorParameter(String challenge) {
-        var schemeEnd = challenge.indexOf(' ');
-        if (schemeEnd < 0) {
-            return null;
-        }
-        var parameters = challenge.substring(schemeEnd + 1);
-        var inQuotes = false;
-        var escaped = false;
-        var from = 0;
-        for (var i = 0; i <= parameters.length(); i++) {
-            var atEnd = i == parameters.length();
-            var delimiter = atEnd || (parameters.charAt(i) == ',' && !inQuotes);
-            if (delimiter) {
-                var parameter = parameters.substring(from, i);
-                var separator = parameter.indexOf('=');
-                if (separator >= 0
-                        && "error"
-                                .equalsIgnoreCase(
-                                        parameter.substring(0, separator).strip())) {
-                    return unquote(parameter.substring(separator + 1).strip());
-                }
-                from = i + 1;
-            } else {
-                var character = parameters.charAt(i);
-                if (escaped) {
-                    escaped = false;
-                } else if (inQuotes && character == '\\') {
-                    escaped = true;
-                } else if (character == '"') {
-                    inQuotes = !inQuotes;
-                }
-            }
-        }
-        return null;
-    }
-
-    private static String unquote(String raw) {
-        if (raw.length() >= 2 && raw.charAt(0) == '"' && raw.charAt(raw.length() - 1) == '"') {
-            return raw.substring(1, raw.length() - 1).replace("\\\"", "\"");
-        }
-        return raw;
     }
 
     private @Nullable JsonNode parseMeta(String json) {

@@ -12,20 +12,47 @@ class AuthChallengeMetaTest {
 
     private static final List<String> CHALLENGE = List.of("Bearer resource_metadata=\"https://api.example.com/x\"");
 
+    private static final String INVALID_TOKEN_CHALLENGE =
+            "Bearer resource_metadata=\"https://auth.example.com/realms/io/.well-known/oauth-protected-resource\","
+                    + " scope=\"profile openid\", error=\"invalid_token\","
+                    + " error_description=\"You need to provide valid credentials to continue\"";
+
+    private static final String INSUFFICIENT_SCOPE_CHALLENGE =
+            "Bearer resource_metadata=\"https://auth.example.com/realms/io/.well-known/oauth-protected-resource\","
+                    + " scope=\"profile openid\", error=\"insufficient_scope\","
+                    + " error_description=\"You need to provide valid credentials to continue\"";
+
     @Test
     void shouldBuildChallengeOnlyMeta() {
         then(AuthChallengeMeta.of(CHALLENGE)).isEqualTo(Map.of("mcp/www_authenticate", CHALLENGE));
     }
 
     @Test
-    void shouldMapStatusesToChallengeErrorsAndBack() {
+    void shouldMapStatusesToChallengeErrors() {
         then(AuthChallengeMeta.challengeErrorFor(HttpStatusCode.valueOf(401))).isEqualTo("invalid_token");
         then(AuthChallengeMeta.challengeErrorFor(HttpStatusCode.valueOf(403))).isEqualTo("insufficient_scope");
+    }
 
-        then(AuthChallengeMeta.statusForChallengeError("invalid_token")).contains(HttpStatus.UNAUTHORIZED);
-        then(AuthChallengeMeta.statusForChallengeError("insufficient_scope")).contains(HttpStatus.FORBIDDEN);
-        then(AuthChallengeMeta.statusForChallengeError("login_required")).isEmpty();
-        then(AuthChallengeMeta.statusForChallengeError(null)).isEmpty();
+    @Test
+    void shouldRecoverStatusFromComposedChallenges() {
+        then(AuthChallengeMeta.statusOfComposedChallenge(INVALID_TOKEN_CHALLENGE))
+                .contains(HttpStatus.UNAUTHORIZED);
+        then(AuthChallengeMeta.statusOfComposedChallenge(INSUFFICIENT_SCOPE_CHALLENGE))
+                .contains(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void shouldNotRecoverStatusFromAnythingElse() {
+        // no error parameter at all
+        then(AuthChallengeMeta.statusOfComposedChallenge(CHALLENGE.getFirst())).isEmpty();
+        // unknown error value
+        then(AuthChallengeMeta.statusOfComposedChallenge(
+                        "Bearer error=\"login_required\", error_description=\"you lose\""))
+                .isEmpty();
+        // our tokens mentioned in free text, but not as the composed parameter fragment
+        then(AuthChallengeMeta.statusOfComposedChallenge(
+                        "Bearer error_description=\"invalid_token, insufficient_scope are not parameters here\", error=\"server_error\""))
+                .isEmpty();
     }
 
     @Test
