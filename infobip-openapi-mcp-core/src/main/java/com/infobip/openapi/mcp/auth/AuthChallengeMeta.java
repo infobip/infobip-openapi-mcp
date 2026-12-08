@@ -16,8 +16,9 @@ import org.springframework.http.HttpStatusCode;
  * {@code 401} from the backing API, {@code error="insufficient_scope"} a {@code 403}. That mapping
  * is the contract between its two readers — the composing {@link com.infobip.openapi.mcp.auth.scope.WwwAuthenticateProvider}
  * and the {@link com.infobip.openapi.mcp.auth.web.PartialAuthChallengeFilter}, which recovers the
- * transport status from the parameter when it upgrades a buffered response to an HTTP challenge.
- * Parsing stays confined to values this server composed itself.
+ * transport status from the composed challenge when it upgrades a buffered response to an HTTP
+ * challenge. Recovery recognizes only the exact parameter fragments this class composes — there is
+ * no general challenge parser.
  *
  * <p>The entry is server-composed: API error bodies land in {@code content[].text} and clients
  * cannot influence result {@code _meta}, so its presence is authoritative — unlike heuristic
@@ -49,12 +50,18 @@ public final class AuthChallengeMeta {
         return status.value() == HttpStatus.UNAUTHORIZED.value() ? ERROR_INVALID_TOKEN : ERROR_INSUFFICIENT_SCOPE;
     }
 
-    /** The transport status a composed challenge's {@code error} parameter denotes, if it is ours. */
-    public static Optional<HttpStatus> statusForChallengeError(@Nullable String error) {
-        if (ERROR_INVALID_TOKEN.equals(error)) {
+    private static final String INVALID_TOKEN_PARAMETER = "error=\"" + ERROR_INVALID_TOKEN + "\"";
+    private static final String INSUFFICIENT_SCOPE_PARAMETER = "error=\"" + ERROR_INSUFFICIENT_SCOPE + "\"";
+
+    /**
+     * The transport status a challenge string composed by this server denotes, if it carries one of
+     * the two {@code error} parameter fragments its composition ever produces; anything else is not ours.
+     */
+    public static Optional<HttpStatus> statusOfComposedChallenge(String challenge) {
+        if (challenge.contains(INVALID_TOKEN_PARAMETER)) {
             return Optional.of(HttpStatus.UNAUTHORIZED);
         }
-        if (ERROR_INSUFFICIENT_SCOPE.equals(error)) {
+        if (challenge.contains(INSUFFICIENT_SCOPE_PARAMETER)) {
             return Optional.of(HttpStatus.FORBIDDEN);
         }
         return Optional.empty();
