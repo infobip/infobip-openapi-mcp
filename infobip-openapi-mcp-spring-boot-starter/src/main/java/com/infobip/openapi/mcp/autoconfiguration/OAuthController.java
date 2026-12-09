@@ -67,7 +67,7 @@ public class OAuthController {
             Collection<String> bearer_methods_supported,
             Collection<String> scopes_supported) {
         public ProtectedResource(String resource, String mcpServerName, URI oauthBaseUrl, Collection<String> scopes) {
-            this(resource, mcpServerName, List.of(oauthBaseUrl.toString()), List.of("access_token"), scopes);
+            this(resource, mcpServerName, List.of(oauthBaseUrl.toString()), List.of("header"), scopes);
         }
     }
 
