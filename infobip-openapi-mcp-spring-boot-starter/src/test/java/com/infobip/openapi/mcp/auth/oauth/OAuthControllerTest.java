@@ -200,7 +200,7 @@ public class OAuthControllerTest extends OAuthTestBase {
                     "http://localhost:%d"
                   ],
                   "bearer_methods_supported": [
-                    "access_token"
+                    "header"
                   ]
                 }
                 """.formatted(port, staticWireMockServer.port());
@@ -246,7 +246,7 @@ public class OAuthControllerTest extends OAuthTestBase {
                     "http://localhost:%d"
                   ],
                   "bearer_methods_supported": [
-                    "access_token"
+                    "header"
                   ],
                   "scopes_supported": [
                     "user:read",
