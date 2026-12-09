@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed the value of `bearer_methods_supported` property returned by `/.well-known/oauth-protected-resource` endpoint.
   It now has value of `["header"]`.
+- Upgraded the patch version of multiple dependencies, including `spring-ai-bom` to `2.0.3` and  
+  `spring-boot-dependencies` to `4.1.3`. 
 
 ## 1.1.1
 
