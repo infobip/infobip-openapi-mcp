@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## 1.1.2
+
 ### Fixed
 
 - Fixed the value of `bearer_methods_supported` property returned by `/.well-known/oauth-protected-resource` endpoint.
