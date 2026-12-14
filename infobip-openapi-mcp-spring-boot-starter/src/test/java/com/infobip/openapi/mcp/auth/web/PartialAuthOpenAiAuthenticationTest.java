@@ -8,15 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.*;
 import org.springframework.test.context.ActiveProfiles;
 
-/**
- * End-to-end contract of partial authentication with {@code challenge-plane: in-meta} on the STATELESS transport:
- * as with the {@code http} plane, requests reach the MCP transport without credential validation (the configured
- * {@code auth-url} must never be called), but an API authorization failure is re-signaled <em>in-band</em>:
- * the transport answers {@code 200} with an {@code isError} tool result whose {@code _meta} carries the
- * challenge under {@code mcp/www_authenticate}, and no HTTP challenge is produced. Because the test spec
- * declares no security, every tool advertises the anonymous {@code securitySchemes} option, while the
- * login path stays available through the in-band challenge.
- */
+/** End-to-end contract of {@code challenge-plane: in-meta} partial authentication on the stateless transport. */
 @ActiveProfiles("test-partial-auth-openai")
 class PartialAuthOpenAiAuthenticationTest extends AuthenticationTestBase {
 
@@ -26,11 +18,7 @@ class PartialAuthOpenAiAuthenticationTest extends AuthenticationTestBase {
     private static final String TOOL_CALL_REQUEST = """
             {"jsonrpc": "2.0", "method": "tools/call", "id": 2, "params": {"name": "get_users", "arguments": {}}}""";
 
-    /**
-     * The challenge error parameters as they appear inside the JSON response body, i.e. with their
-     * RFC 6750 parameter quotes escaped. No {@code scope} segment: the test spec discovers no scopes.
-     * The error is status-faithful: {@code invalid_token} for a 401, {@code insufficient_scope} for a 403.
-     */
+    /** Challenge error parameters as they appear inside the JSON body, i.e. with the RFC 6750 quotes escaped. */
     private static final String UNAUTHORIZED_ERROR_PARAMS =
             "error=\\\"invalid_token\\\", error_description=\\\"You need to provide valid credentials to continue\\\"";
 

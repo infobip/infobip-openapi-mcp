@@ -13,12 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
-/**
- * On the {@code auto} challenge plane with the STREAMABLE protocol, a client that no hint routes to the
- * HTTP plane receives the challenge in-band: the response passes through byte-for-byte as produced,
- * with the {@code mcp/www_authenticate} challenge carrying the status-faithful error parameter of the
- * failed call (this test's API answers {@code 401}, so {@code invalid_token}).
- */
+/** On {@code auto} + streamable, a client no hint routes to HTTP receives the challenge in-band. */
 @ActiveProfiles({"integration", "integration-security"})
 @TestPropertySource(
         properties = {

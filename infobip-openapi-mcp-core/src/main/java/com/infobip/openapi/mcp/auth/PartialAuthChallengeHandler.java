@@ -13,9 +13,8 @@ import org.springframework.http.HttpStatusCode;
 
 /**
  * Turns a downstream API authorization failure into a tool result that carries the authentication
- * challenge in-band, via {@link AuthChallengeMeta}. Delivery of that challenge — in-band as
- * {@code _meta}, or upgraded to a transport {@code 401}/{@code 403} by the delivery filter — is not
- * this class's concern; it always attaches, and the filter decides.
+ * challenge in-band, via {@link AuthChallengeMeta}; it always attaches, the delivery filter decides
+ * whether the challenge is also upgraded to a transport {@code 401}/{@code 403}.
  */
 public class PartialAuthChallengeHandler {
 
@@ -32,11 +31,6 @@ public class PartialAuthChallengeHandler {
         }
     }
 
-    /**
-     * Handles an API authorization failure by annotating the tool result with the challenge built
-     * for {@code context}'s request; returns {@code plainError} applied to the API error body for
-     * non-authorization statuses, synthetic failures without a request, or a missing provider.
-     */
     public McpSchema.CallToolResult handle(
             McpRequestContext context,
             HttpStatusCode statusCode,

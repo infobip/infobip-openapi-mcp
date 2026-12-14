@@ -84,11 +84,7 @@ class AuthConfiguration {
         return registration;
     }
 
-    /**
-     * Everything that exists only because the backing API, not the framework, decides authorization:
-     * the challenge delivery filter for the planes that may produce HTTP challenges, the per-request
-     * plane resolver for the AUTO plane, and the handler that turns failed tool calls into challenges.
-     */
+    /** Partial-authentication-only beans: challenge delivery filter, AUTO plane resolver, challenge handler. */
     @Configuration
     @Conditional(PartialAuthCondition.class)
     static class PartialAuthentication {
@@ -105,9 +101,6 @@ class AuthConfiguration {
             var registration = new FilterRegistrationBean<>(new PartialAuthChallengeFilter(
                     authProperties.planeOrDefault(), challengePlaneResolver, errorModelWriter, new ObjectMapper()));
 
-            // the legacy SSE protocol carries tool results on the long-lived GET stream, which must never be
-            // buffered, so HTTP challenges can never be produced there; partial authentication without them
-            // is not a degraded mode but a misconfiguration, and startup fails with the remedy stated
             if (mcpServerProperties.getProtocol() == ServerProtocol.SSE) {
                 throw new IllegalStateException(
                         "Partial authentication (infobip.openapi.mcp.security.auth.partial) requires the"

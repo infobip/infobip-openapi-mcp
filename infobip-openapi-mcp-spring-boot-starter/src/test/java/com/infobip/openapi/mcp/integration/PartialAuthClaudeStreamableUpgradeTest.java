@@ -13,11 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
-/**
- * With {@code challenge-plane: http} on the STREAMABLE protocol the tools/call response
- * completes within the filter chain, so the delivery filter upgrades it to a transport {@code 401} +
- * {@code WWW-Authenticate} — the response Claude needs to start its login flow.
- */
+/** With {@code challenge-plane: http} on streamable, the filter upgrades the tool result to a transport {@code 401}. */
 @ActiveProfiles({"integration", "integration-security"})
 @TestPropertySource(
         properties = {

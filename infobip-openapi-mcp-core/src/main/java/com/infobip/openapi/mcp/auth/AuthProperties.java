@@ -16,9 +16,7 @@ import org.springframework.validation.annotation.Validated;
 /**
  * Authentication configuration properties for OpenAPI MCP Server. Authorization is decided either by the
  * framework against {@code auth-url} (the default), or — with {@code partial.enabled: true} — by the backing
- * HTTP API itself, in which case {@code partial.challenge-plane} picks how its authorization failures reach
- * the client. Options that only the partial model understands live under {@code partial}, so configuring
- * them without it is a startup error rather than a silent no-op.
+ * HTTP API itself.
  *
  * @param enabled                  Enable API authentication. Default is false.
  * @param authUrl                  The API endpoint URL to validate credentials against. Required unless
@@ -59,24 +57,14 @@ public record AuthProperties(
         }
     }
 
-    /**
-     * The configured plane, defaulting to {@link ChallengePlanePreference#AUTO} when unset; meaningful
-     * only when {@link Partial#enabled()} is true.
-     */
     public ChallengePlanePreference planeOrDefault() {
         return partial.planeOrDefault();
     }
 
-    /**
-     * Whether authorization failures may be delivered on the HTTP challenge plane.
-     */
     public boolean isHttpChallengeCapable() {
         return partial.isHttpChallengeCapable();
     }
 
-    /**
-     * Whether the challenge plane is routed per request from client hints.
-     */
     public boolean isAutoChallengePlane() {
         return partial.isAutoChallengePlane();
     }
@@ -110,38 +98,21 @@ public record AuthProperties(
         return partial.clientHints().isEmpty() || partial.isAutoChallengePlane();
     }
 
-    /**
-     * How partial-authentication authorization failures reach the MCP client; named by the effect on the
-     * wire, hosting-specific behaviors are described in the comments.
-     */
+    /** How partial-authentication authorization failures reach the MCP client. */
     public enum ChallengePlanePreference {
 
-        /**
-         * Per request, from {@code client-hints}, falling back to
-         * {@code default-challenge-plane} and to {@link ChallengePlane#IN_META} wherever an HTTP challenge
-         * cannot be produced. Default with partial authentication.
-         */
+        /** Per request, from {@code client-hints}, falling back to {@code default-challenge-plane}. Default with partial authentication. */
         AUTO,
 
-        /**
-         * Always the HTTP plane: transport {@code 401}/{@code 403} + {@code WWW-Authenticate}, delivered by
-         * the challenge delivery filter while the response is still uncommitted. Hosts such as Claude start
-         * their login flow on it.
-         */
+        /** Always the HTTP plane: transport {@code 401}/{@code 403} + {@code WWW-Authenticate}, what hosts such as Claude act on. */
         HTTP,
 
-        /**
-         * Always the in-band plane: {@code isError} result carrying {@code _meta["mcp/www_authenticate"]},
-         * tools listed with {@code _meta.securitySchemes}. Hosts such as ChatGPT connectors act on it, on
-         * every transport.
-         */
+        /** Always the in-band plane: {@code isError} result carrying {@code _meta["mcp/www_authenticate"]}, what hosts such as ChatGPT connectors act on. */
         IN_META
     }
 
     /**
-     * The partial-authentication model, active with {@code security.auth.enabled} and
-     * {@code partial.enabled: true}: the backing HTTP API decides authorization per call instead of
-     * validating every request against {@code auth-url}, which then becomes optional.
+     * The partial-authentication model: the backing HTTP API decides authorization per call.
      *
      * @param enabled               Let the backing HTTP API decide authorization per call. Requires
      *                              {@code enabled}. Default is false.
@@ -158,10 +129,6 @@ public record AuthProperties(
             ChallengePlane defaultChallengePlane,
             @Valid @NestedConfigurationProperty List<ChallengeHint> clientHints) {
 
-        /**
-         * Constructor with defaults for optional properties; also validates configured user-agent
-         * patterns as early as binding, where a bad regex still names its property path.
-         */
         public Partial {
             if (clientHints == null) {
                 clientHints = List.of();
@@ -178,23 +145,14 @@ public record AuthProperties(
             }
         }
 
-        /**
-         * The configured plane, defaulting to {@link ChallengePlanePreference#AUTO} when unset.
-         */
         public ChallengePlanePreference planeOrDefault() {
             return challengePlane == null ? ChallengePlanePreference.AUTO : challengePlane;
         }
 
-        /**
-         * Whether authorization failures may be delivered on the HTTP challenge plane.
-         */
         public boolean isHttpChallengeCapable() {
             return enabled && planeOrDefault() != ChallengePlanePreference.IN_META;
         }
 
-        /**
-         * Whether the challenge plane is routed per request from client hints.
-         */
         public boolean isAutoChallengePlane() {
             return enabled && planeOrDefault() == ChallengePlanePreference.AUTO;
         }
@@ -209,10 +167,6 @@ public record AuthProperties(
     public record ChallengeHint(
             @Nullable String userAgentPattern, @NotNull ChallengePlane plane) {
 
-        /**
-         * Compiles a configured user-agent regex with the hint's matching semantics, failing with a
-         * message naming the configured source, the offending regex and the parse error.
-         */
         static Pattern compileUserAgentPattern(String source, String userAgentPattern) {
             try {
                 return Pattern.compile(userAgentPattern, Pattern.CASE_INSENSITIVE);

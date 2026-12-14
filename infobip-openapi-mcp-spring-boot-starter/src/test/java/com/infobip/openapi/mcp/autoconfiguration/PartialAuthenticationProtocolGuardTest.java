@@ -14,11 +14,7 @@ import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServ
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 
-/**
- * Partial authentication on the legacy SSE protocol can never produce an HTTP challenge (tool results
- * travel on the long-lived GET stream), so the bean factory must fail startup instead of registering a
- * half-working delivery filter; on the streamable protocol the filter registers as usual.
- */
+/** Partial authentication on the legacy SSE protocol must fail startup; on streamable the filter registers. */
 class PartialAuthenticationProtocolGuardTest {
 
     private final AuthConfiguration.PartialAuthentication partialAuthentication =

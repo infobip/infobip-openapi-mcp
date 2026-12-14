@@ -75,11 +75,7 @@ public class ScopeDiscoveryService {
         return readExtensionScopes(operation, scopeProperties);
     }
 
-    /**
-     * Scopes an operation declares through the configured {@code scope-extensions} entry, as a list or
-     * single string; empty when it declares none. The single source of truth for extension reading,
-     * shared with the {@link ToolSecuritySchemeResolver} advertisement.
-     */
+    /** Scopes an operation declares through the configured {@code scope-extensions} entry, as a list or single string. */
     static List<String> readExtensionScopes(Operation operation, ScopeProperties scopeProperties) {
         var extensions = operation.getExtensions();
         if (extensions == null) {
@@ -100,10 +96,7 @@ public class ScopeDiscoveryService {
         return List.of();
     }
 
-    /**
-     * Names of the declared security schemes that carry scopes: OAuth2 and OpenID Connect (which is
-     * built on top of OAuth2 and uses scopes the same way).
-     */
+    /** Names of the declared security schemes that carry scopes: OAuth2 and OpenID Connect. */
     public static Set<String> namesOfScopeBearingSchemes(OpenAPI openApi) {
         var securitySchemes = Optional.of(openApi)
                 .map(OpenAPI::getComponents)
@@ -125,9 +118,6 @@ public class ScopeDiscoveryService {
         return mandatoryScopes(scopeProperties);
     }
 
-    /**
-     * Scopes the deployment mandates on top of every operation's own ones.
-     */
     static List<String> mandatoryScopes(ScopeProperties scopeProperties) {
         var mandatory = scopeProperties.mandatoryScopes();
         return mandatory.isEmpty()

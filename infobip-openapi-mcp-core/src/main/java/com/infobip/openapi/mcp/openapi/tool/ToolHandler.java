@@ -177,12 +177,7 @@ public class ToolHandler {
                 Optional.empty());
     }
 
-    /**
-     * Partial-authentication constructor: on an API authorization failure the handler always annotates the
-     * result in-band with the authentication challenge, whose {@code error} parameter marks the failure
-     * status; {@code PartialAuthChallengeFilter} may upgrade it into a transport challenge on HTTP-capable
-     * planes; empty without partial authentication.
-     */
+    /** Constructor with the partial-authentication challenge handler; empty without partial authentication. */
     public ToolHandler(
             RestClient restClient,
             ErrorModelWriter errorModelWriter,
@@ -685,10 +680,6 @@ public class ToolHandler {
         return builder.build();
     }
 
-    /**
-     * Builds the result for a downstream API authorization failure: handled by the partial-authentication
-     * handler when configured, plain error result otherwise.
-     */
     private McpSchema.CallToolResult apiAuthErrorResult(
             McpRequestContext context, HttpStatusCode statusCode, String apiErrorBody) {
         return partialAuthHandler

@@ -13,12 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
-/**
- * On the STREAMABLE protocol the tools/call response completes within the filter chain, so the delivery
- * filter can still discard the buffered in-band result and answer with a real HTTP challenge: a hint
- * routing this client to the HTTP plane (here: the JDK {@code User-Agent} the test client sends) gets a
- * transport {@code 401}, which is what triggers the login flow.
- */
+/** On streamable, a hint-routed HTTP-plane client gets a real transport {@code 401} instead of the in-band result. */
 @ActiveProfiles({"integration", "integration-security"})
 @TestPropertySource(
         properties = {

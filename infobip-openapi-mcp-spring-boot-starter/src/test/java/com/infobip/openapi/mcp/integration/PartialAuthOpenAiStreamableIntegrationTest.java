@@ -13,12 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
-/**
- * Proves the design claim that the {@code in-meta} challenge plane is transport-agnostic: its signal rides on the
- * MCP result, not on the HTTP response plane, so the STREAMABLE protocol carries the full mixed-auth contract
- * as well — with the {@code http} plane upgraded to real challenges there (see
- * {@link PartialAuthClaudeStreamableUpgradeTest}).
- */
+/** The {@code in-meta} plane is transport-agnostic: streamable carries the same in-band contract as stateless. */
 @ActiveProfiles({"integration", "integration-security"})
 @TestPropertySource(
         properties = {

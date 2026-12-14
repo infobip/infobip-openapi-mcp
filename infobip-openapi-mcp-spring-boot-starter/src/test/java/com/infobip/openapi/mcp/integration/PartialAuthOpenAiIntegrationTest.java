@@ -13,13 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
-/**
- * The {@code challenge-plane: in-meta} contract through a real MCP client on the stateless transport: an
- * anonymous client lists tools whose {@code _meta} advertises per-operation {@code securitySchemes}
- * resolved from the specification's own security declarations, and a tool call the backing API
- * answered with {@code 401} stays an MCP-level {@code isError} result — no HTTP challenge anywhere —
- * while {@code _meta} carries the in-band {@code mcp/www_authenticate} challenge.
- */
+/** {@code challenge-plane: in-meta} through a real MCP client: advertised {@code securitySchemes} and in-band challenges only. */
 @ActiveProfiles({"integration", "integration-security"})
 @TestPropertySource(
         properties = {

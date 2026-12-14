@@ -8,12 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.*;
 import org.springframework.test.context.ActiveProfiles;
 
-/**
- * End-to-end contract of partial authentication with {@code challenge-plane: http} on the STATELESS transport: requests
- * reach the MCP transport without credential validation (the configured {@code auth-url} must never be
- * called) and only tool calls the backing API answered with {@code 401}/{@code 403} come back as HTTP
- * authentication challenges in the exact format of the full-auth gate challenges.
- */
+/** End-to-end contract of {@code challenge-plane: http} partial authentication on the stateless transport. */
 @ActiveProfiles("test-partial-auth-claude")
 class PartialAuthClaudeAuthenticationFilterTest extends AuthenticationTestBase {
 

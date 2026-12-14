@@ -124,10 +124,7 @@ public class ToolRegistry {
                 Optional.empty());
     }
 
-    /**
-     * Creates a registry that declares the per-operation {@code _meta.securitySchemes} advertisement when a
-     * {@link ToolSecuritySchemeResolver} is present; the resolver's presence is the advertisement switch.
-     */
+    /** The resolver's presence is the advertisement switch. */
     public ToolRegistry(
             OpenApiRegistry openApiRegistry,
             NamingStrategy namingStrategy,
@@ -228,10 +225,7 @@ public class ToolRegistry {
         return fullOperation.method() == PathItem.HttpMethod.GET && promptPaths.contains(fullOperation.path());
     }
 
-    /**
-     * Merges the MCP Apps keys with the per-operation {@code securitySchemes} advertisement. The tool builder
-     * replaces rather than merges metadata, so all producers go through this single composition.
-     */
+    // the tool builder replaces rather than merges metadata, so all producers go through this single composition
     private Map<String, Object> composeToolMeta(
             @Nullable AppToolExtension appToolExtension, FullOperation fullOperation) {
         Map<String, Object> meta = appToolExtension != null

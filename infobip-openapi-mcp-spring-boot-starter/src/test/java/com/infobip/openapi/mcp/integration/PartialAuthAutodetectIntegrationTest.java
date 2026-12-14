@@ -12,13 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
-/**
- * {@code challenge-plane: auto} on the stateless transport with {@code client-hints} configured for the
- * well-known hosts: a Claude-styled {@code User-Agent} gets the HTTP {@code 401} challenge, an
- * OpenAI-styled one the in-band {@code _meta} challenge on a successful HTTP response, and an unmatched
- * client the configured default (in-band). Tools are advertised with {@code _meta.securitySchemes} as on the
- * {@code in-meta} plane, so no host gates the tools before the API has had its say.
- */
+/** {@code challenge-plane: auto} on the stateless transport: client hints route each host to its plane. */
 @ActiveProfiles({"integration", "integration-security"})
 @TestPropertySource(
         properties = {

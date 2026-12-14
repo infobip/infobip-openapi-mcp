@@ -8,12 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.test.context.ActiveProfiles;
 
-/**
- * Proves that {@code auth-url} is truly optional with partial authentication on the HTTP challenge plane: the context starts with
- * authentication enabled, no {@code auth-url} configured at all. With the previous mandatory {@code auth-url}
- * validation the context would fail to start. The credential-validation filter is not registered with partial
- * authentication; the challenge delivery filter is.
- */
+/** {@code auth-url} is optional with HTTP-plane partial authentication: the context starts without it. */
 @ActiveProfiles("test-partial-auth-claude")
 class PartialAuthClaudeAuthUrlOptionalTest extends OpenApiTestBase {
 

@@ -4,10 +4,7 @@ import com.infobip.openapi.mcp.auth.AuthProperties.ChallengePlanePreference;
 import org.springframework.context.annotation.ConditionContext;
 import org.springframework.core.type.AnnotatedTypeMetadata;
 
-/**
- * Matches when challenge planes are routed per request, i.e. partial authentication runs on the
- * {@code AUTO} plane (explicitly configured or defaulted). Fixed planes need no resolver.
- */
+/** Matches when partial authentication runs on the {@code AUTO} plane, routing planes per request. */
 class AutoChallengePlaneCondition extends AuthConditionBase {
 
     @Override

@@ -8,20 +8,12 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 
-/**
- * Public extension point for the partial-authentication concrete integration tests, mirroring the convention that
- * concrete tests live in {@code com.infobip.openapi.mcp.integration} while {@link IntegrationTestBase}
- * stays package-private.
- */
+/** Extension point for the partial-authentication integration tests, which live outside {@code IntegrationTestBase}'s package. */
 public abstract class PartialAuthIntegrationTestBase extends IntegrationTestBase {
 
     private static final HttpClient RAW_HTTP_CLIENT = HttpClient.newBuilder().build();
 
-    /**
-     * Posts a raw JSON-RPC message to the MCP endpoint with a chosen {@code User-Agent}, bypassing the MCP
-     * client SDK. Needed to inspect the HTTP response plane (status and headers) the SDK hides, which is
-     * exactly what the partial-authentication challenge planes are made of.
-     */
+    /** Posts raw JSON-RPC with a chosen {@code User-Agent}, to inspect the HTTP response plane the SDK hides. */
     protected HttpResponse<String> postJsonRpcAs(String userAgent, String jsonRpcBody) {
         var request = HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + port + mcpServerStreamableHttpProperties.getMcpEndpoint()))

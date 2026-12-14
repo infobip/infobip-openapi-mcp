@@ -13,10 +13,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Resolves the per-tool {@code _meta.securitySchemes} advertisement from the operation's own security
- * declarations: {@code noauth} when its effective security permits anonymous calls, {@code oauth2} when it
- * references a scope-bearing scheme or the deployment configures mandatory scopes. Reading scopes out of
- * the specification lives exclusively in {@link ScopeDiscoveryService}; this class only decides which
- * options the operation advertises and assembles them.
+ * declarations. Reading scopes out of the specification lives exclusively in {@link ScopeDiscoveryService}.
  */
 public class ToolSecuritySchemeResolver {
 
@@ -62,10 +59,7 @@ public class ToolSecuritySchemeResolver {
         return advertisement(anonymousAllowed, oauthReferenced ? scopes : null);
     }
 
-    /**
-     * Assembles the advertisement; a {@code null} scopes argument means the operation references no
-     * scope-bearing scheme, while mandatory scopes still make OAuth2 an option.
-     */
+    /** A {@code null} {@code referencedScopes} means the operation references no scope-bearing scheme. */
     private Optional<List<ToolSecurityScheme>> advertisement(
             boolean anonymousAllowed, @Nullable Collection<String> referencedScopes) {
         var mandatoryScopes = scopeDiscoveryService

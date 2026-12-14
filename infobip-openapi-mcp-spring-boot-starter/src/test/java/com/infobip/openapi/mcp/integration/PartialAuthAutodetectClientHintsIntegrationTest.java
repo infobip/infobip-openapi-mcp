@@ -10,11 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
-/**
- * Configured {@code client-hints} decide the {@code auto}-plane routing: the OpenAI-styled
- * client is routed to the HTTP challenge plane by configuration, while an unmatched client still lands on
- * the default in-band plane.
- */
+/** Configured {@code client-hints} decide the {@code auto}-plane routing; unmatched clients land on the default plane. */
 @ActiveProfiles({"integration", "integration-security"})
 @TestPropertySource(
         properties = {
