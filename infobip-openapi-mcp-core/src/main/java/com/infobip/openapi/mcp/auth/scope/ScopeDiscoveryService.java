@@ -67,6 +67,14 @@ public class ScopeDiscoveryService {
         return discoveredScopes;
     }
 
+    public String scopeExtensions() {
+        return scopeProperties.scopeExtensions();
+    }
+
+    public List<String> readExtensionScopes(Operation operation) {
+        return readExtensionScopes(operation, scopeProperties);
+    }
+
     /**
      * Scopes an operation declares through the configured {@code scope-extensions} entry, as a list or
      * single string; empty when it declares none. The single source of truth for extension reading,
@@ -96,7 +104,7 @@ public class ScopeDiscoveryService {
      * Names of the declared security schemes that carry scopes: OAuth2 and OpenID Connect (which is
      * built on top of OAuth2 and uses scopes the same way).
      */
-    static Set<String> namesOfScopeBearingSchemes(OpenAPI openApi) {
+    public static Set<String> namesOfScopeBearingSchemes(OpenAPI openApi) {
         var securitySchemes = Optional.of(openApi)
                 .map(OpenAPI::getComponents)
                 .map(Components::getSecuritySchemes)
@@ -111,6 +119,10 @@ public class ScopeDiscoveryService {
             }
         }
         return names;
+    }
+
+    public List<String> mandatoryScopes() {
+        return mandatoryScopes(scopeProperties);
     }
 
     /**

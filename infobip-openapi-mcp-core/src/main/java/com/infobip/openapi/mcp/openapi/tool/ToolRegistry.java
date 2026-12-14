@@ -23,6 +23,7 @@ import io.swagger.v3.oas.models.PathItem;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -70,8 +71,7 @@ public class ToolRegistry {
     private final JsonMapper jsonSchemaMapper = JsonMapper.builder().build();
     private final OpenApiMcpProperties properties;
     private final @Nullable ResourceRegistry resourceRegistry;
-    private final boolean declareSecuritySchemes;
-    private final @Nullable ToolSecuritySchemeResolver securitySchemeResolver;
+    private final Optional<ToolSecuritySchemeResolver> securitySchemeResolver;
 
     private List<RegisteredTool> registeredToolsCache = List.of();
 
@@ -121,13 +121,12 @@ public class ToolRegistry {
                 toolAnnotationResolver,
                 properties,
                 resourceRegistry,
-                false,
-                null);
+                Optional.empty());
     }
 
     /**
-     * Creates a registry that resolves and declares the per-operation {@code _meta.securitySchemes}
-     * advertisement via the given {@link ToolSecuritySchemeResolver}.
+     * Creates a registry that declares the per-operation {@code _meta.securitySchemes} advertisement when a
+     * {@link ToolSecuritySchemeResolver} is present; the resolver's presence is the advertisement switch.
      */
     public ToolRegistry(
             OpenApiRegistry openApiRegistry,
@@ -139,12 +138,7 @@ public class ToolRegistry {
             ToolAnnotationResolver toolAnnotationResolver,
             OpenApiMcpProperties properties,
             @Nullable ResourceRegistry resourceRegistry,
-            boolean declareSecuritySchemes,
-            @Nullable ToolSecuritySchemeResolver securitySchemeResolver) {
-        if (declareSecuritySchemes && securitySchemeResolver == null) {
-            throw new IllegalArgumentException(
-                    "A tool security scheme resolver is required when security schemes are declared");
-        }
+            Optional<ToolSecuritySchemeResolver> securitySchemeResolver) {
         this.openApiRegistry = openApiRegistry;
         this.namingStrategy = namingStrategy;
         this.inputSchemaComposer = inputSchemaComposer;
@@ -154,7 +148,6 @@ public class ToolRegistry {
         this.toolAnnotationResolver = toolAnnotationResolver;
         this.properties = properties;
         this.resourceRegistry = resourceRegistry;
-        this.declareSecuritySchemes = declareSecuritySchemes;
         this.securitySchemeResolver = securitySchemeResolver;
     }
 
@@ -244,13 +237,11 @@ public class ToolRegistry {
         Map<String, Object> meta = appToolExtension != null
                 ? new LinkedHashMap<>(AppMeta.toolMeta(appToolExtension))
                 : new LinkedHashMap<>();
-        if (declareSecuritySchemes && securitySchemeResolver != null) {
-            securitySchemeResolver
-                    .resolve(fullOperation.openApi(), fullOperation.operation())
-                    .ifPresent(schemes -> meta.put(
-                            SECURITY_SCHEMES_META_KEY,
-                            schemes.stream().map(ToolSecurityScheme::toWire).toList()));
-        }
+        securitySchemeResolver
+                .flatMap(resolver -> resolver.resolve(fullOperation.openApi(), fullOperation.operation()))
+                .ifPresent(schemes -> meta.put(
+                        SECURITY_SCHEMES_META_KEY,
+                        schemes.stream().map(ToolSecurityScheme::toWire).toList()));
         return meta;
     }
 

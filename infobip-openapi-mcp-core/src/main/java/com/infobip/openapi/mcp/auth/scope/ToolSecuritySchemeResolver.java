@@ -1,6 +1,5 @@
 package com.infobip.openapi.mcp.auth.scope;
 
-import com.infobip.openapi.mcp.auth.ScopeProperties;
 import com.infobip.openapi.mcp.auth.scope.ToolSecurityScheme.NoAuthentication;
 import com.infobip.openapi.mcp.auth.scope.ToolSecurityScheme.OAuth2;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -21,19 +20,19 @@ import org.jspecify.annotations.Nullable;
  */
 public class ToolSecuritySchemeResolver {
 
-    private final ScopeProperties scopeProperties;
+    private final Optional<ScopeDiscoveryService> scopeDiscoveryService;
 
-    public ToolSecuritySchemeResolver(ScopeProperties scopeProperties) {
-        this.scopeProperties = scopeProperties;
+    public ToolSecuritySchemeResolver(Optional<ScopeDiscoveryService> scopeDiscoveryService) {
+        this.scopeDiscoveryService = scopeDiscoveryService;
     }
 
     public Optional<List<ToolSecurityScheme>> resolve(OpenAPI openApi, Operation operation) {
-        var scopeExtensions = scopeProperties.scopeExtensions();
-        if (!scopeExtensions.isEmpty()) {
-            var declaredScopes = ScopeDiscoveryService.readExtensionScopes(operation, scopeProperties);
-            return declaredScopes.isEmpty() ? advertisement(true, null) : advertisement(false, declaredScopes);
-        }
-        return resolveFromSecurity(openApi, operation);
+        return scopeDiscoveryService
+                .filter(service -> !service.scopeExtensions().isEmpty())
+                .map(service -> service.readExtensionScopes(operation))
+                .map(declaredScopes ->
+                        declaredScopes.isEmpty() ? advertisement(true, null) : advertisement(false, declaredScopes))
+                .orElseGet(() -> resolveFromSecurity(openApi, operation));
     }
 
     private Optional<List<ToolSecurityScheme>> resolveFromSecurity(OpenAPI openApi, Operation operation) {
@@ -69,7 +68,9 @@ public class ToolSecuritySchemeResolver {
      */
     private Optional<List<ToolSecurityScheme>> advertisement(
             boolean anonymousAllowed, @Nullable Collection<String> referencedScopes) {
-        var mandatoryScopes = ScopeDiscoveryService.mandatoryScopes(scopeProperties);
+        var mandatoryScopes = scopeDiscoveryService
+                .map(ScopeDiscoveryService::mandatoryScopes)
+                .orElse(List.of());
         var oauthAdvertised = referencedScopes != null || !mandatoryScopes.isEmpty();
         if (!anonymousAllowed && !oauthAdvertised) {
             return Optional.empty();

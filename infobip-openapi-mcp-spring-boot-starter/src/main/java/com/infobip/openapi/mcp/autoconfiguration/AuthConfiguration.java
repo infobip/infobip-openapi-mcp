@@ -6,6 +6,7 @@ import com.infobip.openapi.mcp.McpRequestContextFactory;
 import com.infobip.openapi.mcp.auth.AuthProperties;
 import com.infobip.openapi.mcp.auth.ChallengePlaneResolver;
 import com.infobip.openapi.mcp.auth.CredentialProvider;
+import com.infobip.openapi.mcp.auth.PartialAuthChallengeHandler;
 import com.infobip.openapi.mcp.auth.scope.JwtScopeService;
 import com.infobip.openapi.mcp.auth.scope.WwwAuthenticateProvider;
 import com.infobip.openapi.mcp.auth.web.InitialAuthenticationFilter;
@@ -85,8 +86,8 @@ class AuthConfiguration {
 
     /**
      * Everything that exists only because the backing API, not the framework, decides authorization:
-     * the challenge delivery filter for the planes that may produce HTTP challenges, and the per-request
-     * plane resolver for the AUTO plane.
+     * the challenge delivery filter for the planes that may produce HTTP challenges, the per-request
+     * plane resolver for the AUTO plane, and the handler that turns failed tool calls into challenges.
      */
     @Configuration
     @Conditional(PartialAuthCondition.class)
@@ -126,6 +127,12 @@ class AuthConfiguration {
             return new ChallengePlaneResolver(
                     authProperties.partial().clientHints(),
                     authProperties.partial().defaultChallengePlane());
+        }
+
+        @Bean
+        public PartialAuthChallengeHandler partialAuthChallengeHandler(
+                Optional<WwwAuthenticateProvider> wwwAuthenticateProvider) {
+            return new PartialAuthChallengeHandler(wwwAuthenticateProvider);
         }
     }
 

@@ -98,19 +98,15 @@ class AuthPropertiesTest {
         var autoPlane = properties(true, null, true, null, null, null);
 
         then(notPartial.isHttpChallengeCapable()).isFalse();
-        then(notPartial.advertisesSecuritySchemes()).isFalse();
         then(notPartial.isAutoChallengePlane()).isFalse();
 
         then(httpPlane.isHttpChallengeCapable()).isTrue();
-        then(httpPlane.advertisesSecuritySchemes()).isFalse();
         then(httpPlane.isAutoChallengePlane()).isFalse();
 
         then(inMetaPlane.isHttpChallengeCapable()).isFalse();
-        then(inMetaPlane.advertisesSecuritySchemes()).isTrue();
         then(inMetaPlane.isAutoChallengePlane()).isFalse();
 
         then(autoPlane.isHttpChallengeCapable()).isTrue();
-        then(autoPlane.advertisesSecuritySchemes()).isTrue();
         then(autoPlane.isAutoChallengePlane()).isTrue();
     }
 

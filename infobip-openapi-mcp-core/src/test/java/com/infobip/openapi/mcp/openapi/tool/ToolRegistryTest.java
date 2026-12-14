@@ -12,6 +12,7 @@ import static org.mockito.Mockito.mock;
 import com.infobip.openapi.mcp.McpRequestContext;
 import com.infobip.openapi.mcp.apps.AppMeta;
 import com.infobip.openapi.mcp.auth.ScopeProperties;
+import com.infobip.openapi.mcp.auth.scope.ScopeDiscoveryService;
 import com.infobip.openapi.mcp.auth.scope.ToolSecuritySchemeResolver;
 import com.infobip.openapi.mcp.config.OpenApiMcpProperties;
 import com.infobip.openapi.mcp.openapi.OpenApiRegistry;
@@ -29,6 +30,7 @@ import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.parser.OpenAPIV3Parser;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.json.JSONException;
 import org.junit.jupiter.api.BeforeEach;
@@ -2812,28 +2814,13 @@ class ToolRegistryTest {
                     """.formatted(rootSecurity, operation);
         }
 
-        @Test
-        void shouldRequireResolverWhenDeclaringSecuritySchemes() {
-            thenThrownBy(() -> new ToolRegistry(
-                            openApiRegistry,
-                            namingStrategy,
-                            inputSchemaComposer,
-                            inputExampleComposer,
-                            toolHandler,
-                            mapperFactory,
-                            toolAnnotationResolver,
-                            properties,
-                            null,
-                            true,
-                            null))
-                    .isInstanceOf(IllegalArgumentException.class);
-        }
-
         private ScopeProperties defaultScopeProperties() {
             return new ScopeProperties(null, null, null, null);
         }
 
         private ToolRegistry declaringToolRegistry(ScopeProperties scopeProperties) {
+            var resolver =
+                    new ToolSecuritySchemeResolver(Optional.of(new ScopeDiscoveryService(scopeProperties, null, null)));
             return new ToolRegistry(
                     openApiRegistry,
                     namingStrategy,
@@ -2844,8 +2831,7 @@ class ToolRegistryTest {
                     toolAnnotationResolver,
                     properties,
                     null,
-                    true,
-                    new ToolSecuritySchemeResolver(scopeProperties));
+                    Optional.of(resolver));
         }
 
         @SuppressWarnings("unchecked")

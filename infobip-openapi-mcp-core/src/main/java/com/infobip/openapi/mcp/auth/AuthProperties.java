@@ -81,13 +81,6 @@ public record AuthProperties(
         return partial.isAutoChallengePlane();
     }
 
-    /**
-     * Whether tools are listed with the {@code _meta.securitySchemes} advertisement.
-     */
-    public boolean advertisesSecuritySchemes() {
-        return partial.advertisesSecuritySchemes();
-    }
-
     @AssertTrue(
             message =
                     "infobip.openapi.mcp.security.auth.auth-url is required unless infobip.openapi.mcp.security.auth.partial.enabled is true")
@@ -204,13 +197,6 @@ public record AuthProperties(
          */
         public boolean isAutoChallengePlane() {
             return enabled && planeOrDefault() == ChallengePlanePreference.AUTO;
-        }
-
-        /**
-         * Whether tools are listed with the {@code _meta.securitySchemes} advertisement.
-         */
-        public boolean advertisesSecuritySchemes() {
-            return enabled && planeOrDefault() != ChallengePlanePreference.HTTP;
         }
     }
 
