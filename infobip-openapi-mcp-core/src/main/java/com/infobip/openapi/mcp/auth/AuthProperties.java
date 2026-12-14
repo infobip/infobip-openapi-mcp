@@ -75,7 +75,7 @@ public record AuthProperties(
     }
 
     /**
-     * Whether the challenge plane is routed per request from client hints and known-client patterns.
+     * Whether the challenge plane is routed per request from client hints.
      */
     public boolean isAutoChallengePlane() {
         return partial.isAutoChallengePlane();
@@ -124,7 +124,7 @@ public record AuthProperties(
     public enum ChallengePlanePreference {
 
         /**
-         * Per request, from {@code client-hints} and built-in known-client patterns, falling back to
+         * Per request, from {@code client-hints}, falling back to
          * {@code default-challenge-plane} and to {@link ChallengePlane#IN_META} wherever an HTTP challenge
          * cannot be produced. Default with partial authentication.
          */
@@ -200,7 +200,7 @@ public record AuthProperties(
         }
 
         /**
-         * Whether the challenge plane is routed per request from client hints and known-client patterns.
+         * Whether the challenge plane is routed per request from client hints.
          */
         public boolean isAutoChallengePlane() {
             return enabled && planeOrDefault() == ChallengePlanePreference.AUTO;
@@ -215,8 +215,7 @@ public record AuthProperties(
     }
 
     /**
-     * A rule assigning a {@link ChallengePlane} to matching requests, evaluated in configuration order
-     * before the built-in patterns.
+     * A rule assigning a {@link ChallengePlane} to matching requests, evaluated in configuration order.
      *
      * @param userAgentPattern regex searched case-insensitively in the {@code User-Agent} header, may be {@code null} (inert)
      * @param plane            the plane authorization failures of matching requests take

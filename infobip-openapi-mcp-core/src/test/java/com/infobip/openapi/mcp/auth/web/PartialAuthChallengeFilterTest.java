@@ -88,7 +88,7 @@ class PartialAuthChallengeFilterTest {
                 .willReturn(ERROR_MODEL);
 
         // When
-        autodetectFilter(List.of(), ChallengePlane.IN_META)
+        autodetectFilter(List.of(new ChallengeHint("claude", ChallengePlane.HTTP)), ChallengePlane.IN_META)
                 .doFilter(request, response, chainWriting(jsonResult(UNAUTHORIZED_CHALLENGE), "application/json"));
 
         // Then

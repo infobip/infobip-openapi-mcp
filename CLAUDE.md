@@ -152,7 +152,7 @@ values itself via `PlusAwareUriEncoder` before building the request URI.
 | `CredentialProvider`      | Supply credentials from any source (HTTP header, vault, env, etc.); replace the default bean                             |
 | `ProgressUpdateProvider`  | Controls the `progress`, `total`, and `message` fields of each `notifications/progress` message; replace the default bean |
 | `ResourceContentsConverter` | Converts the downstream response of a resource read into text or base64 blob contents; replace the default bean |
-| `ChallengePlaneResolver`  | Assigns the HTTP or in-band challenge plane per request on the `auto` challenge plane (consumed by `PartialAuthChallengeFilter`); built-in known-client patterns can be overridden by `security.auth.partial.client-hints` rules or bypassed entirely by replacing the default bean |
+| `ChallengePlaneResolver`  | Assigns the HTTP or in-band challenge plane per request on the `auto` challenge plane (consumed by `PartialAuthChallengeFilter`); routing comes solely from `security.auth.partial.client-hints` rules — no built-in client table — with `security.auth.partial.default-challenge-plane` for unmatched requests |
 
 Important: filters, enrichers, strategies and providers can be implemented by application code, which is outside the
 framework. You will not see those implementations in this project's source code. This is the supported way to extend and

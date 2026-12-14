@@ -11,8 +11,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
 /**
- * Configured {@code client-hints} take precedence over the built-in known-client table: the OpenAI-styled
- * client is rerouted to the HTTP challenge plane by configuration, while an unmatched client still lands on
+ * Configured {@code client-hints} decide the {@code auto}-plane routing: the OpenAI-styled
+ * client is routed to the HTTP challenge plane by configuration, while an unmatched client still lands on
  * the default in-band plane.
  */
 @ActiveProfiles({"integration", "integration-security"})

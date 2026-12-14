@@ -1,7 +1,6 @@
 package com.infobip.openapi.mcp.auth;
 
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -12,33 +11,24 @@ import org.springframework.http.HttpHeaders;
 /**
  * Chooses the {@link ChallengePlane} of a downstream API authorization failure per request when
  * partial authentication runs on the AUTO challenge plane: the configured
- * {@link AuthProperties.ChallengeHint} rules first, then built-in patterns for well-known MCP hosts, and
- * the configured default plane for everything else. A user-experience router, not a security control —
- * the backing API remains the authorization authority.
+ * {@link AuthProperties.ChallengeHint} rules in order, and the configured default plane for everything
+ * else. A user-experience router, not a security control — the backing API remains the authorization
+ * authority.
  */
 public class ChallengePlaneResolver {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ChallengePlaneResolver.class);
-
-    /** Built-in patterns for MCP hosts observed in production; user-configured hints take precedence. */
-    private static final List<CompiledHint> KNOWN_CLIENTS = List.of(
-            new CompiledHint(compile("known client", "claude"), ChallengePlane.HTTP),
-            new CompiledHint(compile("known client", "openai-mcp"), ChallengePlane.IN_META),
-            new CompiledHint(compile("known client", "codex-mcp-client"), ChallengePlane.IN_META));
 
     private final List<CompiledHint> hints;
     private final ChallengePlane defaultChallengePlane;
 
     public ChallengePlaneResolver(
             List<AuthProperties.ChallengeHint> clientHints, ChallengePlane defaultChallengePlane) {
-        this.hints = new ArrayList<>(clientHints.size() + KNOWN_CLIENTS.size());
-        clientHints.stream().map(ChallengePlaneResolver::compile).forEach(this.hints::add);
-        this.hints.addAll(KNOWN_CLIENTS);
+        this.hints = clientHints.stream().map(ChallengePlaneResolver::compile).toList();
         this.defaultChallengePlane = defaultChallengePlane;
         LOGGER.info(
-                "Challenge plane resolver for the AUTO plane: {} configured hints, {} known clients, default {}",
+                "Challenge plane resolver for the AUTO plane: {} configured hints, default {}",
                 clientHints.size(),
-                KNOWN_CLIENTS.size(),
                 defaultChallengePlane);
     }
 

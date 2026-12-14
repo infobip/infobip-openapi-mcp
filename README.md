@@ -368,8 +368,8 @@ set — keeps the API-decides model of the fixed planes, but chooses the deliver
 per request:
 
 - Client identity is read from the HTTP `User-Agent` header and matched against the configured `client-hints` rules
-  (evaluated in order) and then against built-in patterns for well-known hosts (`claude`-styled user agents get the
-  HTTP plane, `openai-mcp` and `codex-mcp-client` the in-band plane). A request no rule matches gets the
+  (evaluated in order). The framework ships no built-in client table — user-agent strings of external hosts change
+  without notice, so routing is entirely configuration. A request no rule matches gets the
   `default-challenge-plane`, which defaults to the safer `IN_META`.
 - Requests on the `HTTP` plane behave exactly like `challenge-plane: http` (a transport `401`/`403` whenever the
   response can still be rewritten, the in-band challenge otherwise), requests on the `IN_META` plane exactly like
@@ -386,11 +386,20 @@ infobip.openapi.mcp.security.auth:
     challenge-plane: auto
     default-challenge-plane: IN_META
     client-hints:
+      - user-agent-pattern: "claude"
+        plane: HTTP
+      - user-agent-pattern: "openai-mcp"
+        plane: IN_META
+      - user-agent-pattern: "codex-mcp-client"
+        plane: IN_META
       - user-agent-pattern: "my-corp-gateway/.*"
         plane: HTTP
-      - user-agent-pattern: "^claude"
-        plane: HTTP
 ```
+
+The first three hints reproduce the routing verified against the real Claude and ChatGPT hosts: `claude`-styled
+user agents (Claude Code, Claude Desktop) log in on the HTTP `401` challenge, while `openai-mcp` (ChatGPT
+connectors) and `codex-mcp-client` (Codex CLI) wait for the in-band `_meta` challenge. Extend or adjust the
+patterns as the hosts evolve.
 
 A hint applies when its pattern is found (case-insensitively) in the request's `User-Agent` header; a hint without a
 pattern is inert. Hints are rejected unless the plane is `auto`.
@@ -860,7 +869,7 @@ kept as a fallback for clients without MCP Apps support.
 | `infobip.openapi.mcp.security.auth.enabled`                                        | Enable API authentication. Default is false.                                                                                                                                                                                                                                                                                                                                                               | `false`                        | 
 | `infobip.openapi.mcp.security.auth.partial.enabled`                                | Let the backing HTTP API decide authorization per tool call instead of validating every request against `auth-url` before it reaches the MCP transport. No upfront credential validation happens, public operations work for anonymous clients, and `auth-url` becomes optional. Requires `security.auth.enabled`. |
 | `infobip.openapi.mcp.security.auth.partial.challenge-plane`                        | With `partial.enabled`, how the authorization-failure statuses (listed in Partial authentication) reach the client: `http` answers with a transport `401`/`403` + `WWW-Authenticate`, `in-meta` carries the challenge in the tool result `_meta` (with the `securitySchemes` advertisement), `auto` chooses the plane per request from `client-hints`. Requires `partial.enabled`. |
-| `infobip.openapi.mcp.security.auth.partial.client-hints[n].user-agent-pattern`     | Regular expression searched (case-insensitively) in the request's `User-Agent` header, with `partial.enabled` and the `auto` challenge plane only. Hints are evaluated in order, before the built-in known-client patterns; a hint without a pattern is inert. Rejected otherwise.                                                                                                                                                                                                                                            | `-`                            |
+| `infobip.openapi.mcp.security.auth.partial.client-hints[n].user-agent-pattern`     | Regular expression searched (case-insensitively) in the request's `User-Agent` header, with `partial.enabled` and the `auto` challenge plane only. Hints are evaluated in order; a hint without a pattern is inert. Rejected otherwise.                                                                                                                                                                                                                                            | `-`                            |
 | `infobip.openapi.mcp.security.auth.partial.client-hints[n].plane`                  | Plane the authorization failures of matching requests take: `HTTP` (transport challenge) or `IN_META` (in-band `_meta` challenge); see Partial authentication.                                                                                                                                                                                                                            | `-`                            |
 | `infobip.openapi.mcp.security.auth.partial.default-challenge-plane`                | Plane used on the `auto` challenge plane when no hint matches.                                                                                                                                                                                                                                                                                                                                                                                                         | `IN_META`                      |
 | `infobip.openapi.mcp.security.auth.auth-url`                                       | The API endpoint URL to validate credentials against. Required unless `partial.enabled` is set, in which case it is never consulted.                                                                                                                                                                                                                                                                                                                   | `-`                            |

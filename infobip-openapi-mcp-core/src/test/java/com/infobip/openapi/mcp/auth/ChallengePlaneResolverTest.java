@@ -14,15 +14,25 @@ class ChallengePlaneResolverTest {
     private static final ChallengePlaneResolver DEFAULT_IN_META =
             new ChallengePlaneResolver(List.of(), ChallengePlane.IN_META);
 
+    private static final ChallengePlaneResolver KNOWN_HOSTS = new ChallengePlaneResolver(
+            List.of(
+                    new ChallengeHint("claude", ChallengePlane.HTTP),
+                    new ChallengeHint("openai-mcp", ChallengePlane.IN_META),
+                    new ChallengeHint("codex-mcp-client", ChallengePlane.IN_META)),
+            ChallengePlane.IN_META);
+
     @Test
-    void shouldRouteClaudeFamilyClientsToHttpPlane() {
-        then(resolve(DEFAULT_IN_META, "claude-code/2.1.311 (cli)")).isEqualTo(ChallengePlane.HTTP);
-        then(resolve(DEFAULT_IN_META, "Claude-User")).isEqualTo(ChallengePlane.HTTP);
-        then(resolve(DEFAULT_IN_META, "CLAUDE-Code/1.0")).isEqualTo(ChallengePlane.HTTP);
+    void shouldRouteClientsByConfiguredHints() {
+        then(resolve(KNOWN_HOSTS, "claude-code/2.1.311 (cli)")).isEqualTo(ChallengePlane.HTTP);
+        then(resolve(KNOWN_HOSTS, "Claude-User")).isEqualTo(ChallengePlane.HTTP);
+        then(resolve(KNOWN_HOSTS, "CLAUDE-Code/1.0")).isEqualTo(ChallengePlane.HTTP);
+        then(resolve(KNOWN_HOSTS, "openai-mcp/1.0.0 (Responses API)")).isEqualTo(ChallengePlane.IN_META);
+        then(resolve(KNOWN_HOSTS, "codex-mcp-client/0.171.0-alpha.13")).isEqualTo(ChallengePlane.IN_META);
     }
 
     @Test
-    void shouldRouteOpenAiFamilyClientsToInMetaPlane() {
+    void shouldNotRouteAnyClientWithoutConfiguredHints() {
+        then(resolve(DEFAULT_IN_META, "claude-code/2.1.311 (cli)")).isEqualTo(ChallengePlane.IN_META);
         then(resolve(DEFAULT_IN_META, "openai-mcp/1.0.0 (Responses API)")).isEqualTo(ChallengePlane.IN_META);
         then(resolve(DEFAULT_IN_META, "codex-mcp-client/0.171.0-alpha.13")).isEqualTo(ChallengePlane.IN_META);
     }
@@ -36,11 +46,13 @@ class ChallengePlaneResolverTest {
     }
 
     @Test
-    void shouldPrecedeUserHintsOverKnownClients() {
+    void shouldApplyConfiguredHintsInOrder() {
         var resolver = new ChallengePlaneResolver(
-                List.of(new ChallengeHint("mcp-gateway", ChallengePlane.IN_META)), ChallengePlane.HTTP);
+                List.of(
+                        new ChallengeHint("gateway", ChallengePlane.IN_META),
+                        new ChallengeHint("claude", ChallengePlane.HTTP)),
+                ChallengePlane.IN_META);
 
-        // matches the built-in claude rule, too, but the configured hint comes first
         then(resolve(resolver, "claude-mcp-gateway/3.0")).isEqualTo(ChallengePlane.IN_META);
     }
 
@@ -66,8 +78,8 @@ class ChallengePlaneResolverTest {
         request.addHeader("User-Agent", "claude-code/1.0");
 
         // no servlet request at all (stdio): client identity is unavailable, so the default plane rules
-        then(DEFAULT_IN_META.resolve(null)).isEqualTo(ChallengePlane.IN_META);
-        then(DEFAULT_IN_META.resolve(request)).isEqualTo(ChallengePlane.HTTP);
+        then(KNOWN_HOSTS.resolve(null)).isEqualTo(ChallengePlane.IN_META);
+        then(KNOWN_HOSTS.resolve(request)).isEqualTo(ChallengePlane.HTTP);
     }
 
     @Test

@@ -23,8 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     declarations (`noauth` where the operation is declared public, `oauth2` carrying the operation's scopes plus
     mandatory scopes where it references an OAuth2 or OpenID Connect scheme); works on every HTTP transport.
   - `auto` (default): the plane is chosen per request from `security.auth.partial.client-hints` patterns matched against the
-    client's HTTP `User-Agent`, extended by built-in patterns for well-known hosts (Claude-family clients get the
-    HTTP plane, OpenAI clients the in-band one), with `security.auth.partial.default-challenge-plane` (default `IN_META`) for unmatched
+    client's HTTP `User-Agent` (the framework ships no built-in client table; the README documents the patterns verified
+    against the real Claude and ChatGPT hosts), with `security.auth.partial.default-challenge-plane` (default `IN_META`) for unmatched
     clients.
   The in-band `_meta` keys implement draft proposals and connector conventions (SEP-1488, SEP-1489) whose shape may
   still change; plane routing is a UX decision, not a security control, and the backing API stays the authorization
