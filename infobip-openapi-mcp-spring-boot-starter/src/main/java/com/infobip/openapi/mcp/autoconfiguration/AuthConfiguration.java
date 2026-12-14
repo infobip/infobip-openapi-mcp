@@ -92,7 +92,7 @@ class AuthConfiguration {
      * the challenge delivery filter for the planes that may produce HTTP challenges, and the per-request
      * plane resolver for the AUTO plane.
      */
-    @Configuration(proxyBeanMethods = false)
+    @Configuration
     @Conditional(PartialAuthCondition.class)
     static class PartialAuthentication {
 
