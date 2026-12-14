@@ -26,21 +26,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Delivers the partial-authentication challenge that {@link com.infobip.openapi.mcp.auth.PartialAuthChallengeHandler}
- * attaches to tool results: when the buffered response carries an {@link AuthChallengeMeta} marker
- * and the effective plane for this request is {@link ChallengePlane#HTTP}, the body is discarded and an
- * HTTP {@code 401}/{@code 403} authentication challenge is written instead — possible because the buffered
- * real response is still uncommitted. In every other case the response passes through byte-for-byte as
- * produced; the marker needs no rewriting on any path.
- *
- * <p>Only {@code POST} exchanges whose effective plane is {@link ChallengePlane#HTTP} are buffered and
- * inspected: GET SSE streams are long-lived and must never be buffered, and in-band-only requests have
- * nothing to upgrade. Detection is structural (the server-composed result {@code _meta} marker), never
- * heuristic matching of error text; the byte-level check for the marker key only gates parsing, it never
- * triggers on its own.
- * The upgraded response's status is recovered from the challenge value by recognizing the exact
- * {@code error} parameter fragments this server composed at the catch site — see
- * {@link AuthChallengeMeta#statusOfComposedChallenge(String)}.
+ * Upgrades a buffered tool-call response carrying an {@link AuthChallengeMeta} marker to a real
+ * {@code 401}/{@code 403} HTTP challenge when the effective plane for the request is
+ * {@link ChallengePlane#HTTP} — possible because buffering keeps the real response uncommitted.
+ * Everything else passes through byte-for-byte; the marker itself never needs rewriting.
  */
 public class PartialAuthChallengeFilter extends OncePerRequestFilter {
 
@@ -71,9 +60,7 @@ public class PartialAuthChallengeFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
-        // only POST exchanges carry tool results, and only those whose effective plane may produce an
-        // HTTP challenge may be buffered: a long-lived GET SSE stream and any request that can only
-        // deliver the challenge in-band pass through untouched, byte-for-byte
+        // GET SSE streams are long-lived and must never be buffered; in-band-only requests have nothing to upgrade
         if (!"POST".equalsIgnoreCase(request.getMethod()) || effectivePlane(request) != ChallengePlane.HTTP) {
             filterChain.doFilter(request, response);
             return;
@@ -85,7 +72,7 @@ public class PartialAuthChallengeFilter extends OncePerRequestFilter {
             return;
         }
 
-        var challenge = findChallenge(buffered.getContentAsByteArray(), isSse(buffered));
+        var challenge = findChallenge(buffered);
         if (challenge.isPresent()) {
             response.reset();
             writeChallenge(request, response, challenge.get());
@@ -113,24 +100,21 @@ public class PartialAuthChallengeFilter extends OncePerRequestFilter {
                         errorModelWriter.writeErrorModelAsJson(HttpStatus.valueOf(challenge.status()), request, null));
     }
 
-    /**
-     * Locates the server-composed marker in a buffered response. The byte-level key check is a cheap
-     * pre-gate so ordinary responses are never parsed; it never acts on its own — the marker is only
-     * ever recognized structurally, by {@link #parseChallenge}.
-     */
-    private Optional<Challenge> findChallenge(byte[] body, boolean sse) {
+    private Optional<Challenge> findChallenge(ContentCachingResponseWrapper buffered) {
+        var body = buffered.getContentAsByteArray();
         if (body.length == 0) {
             return Optional.empty();
         }
         var text = new String(body, StandardCharsets.UTF_8);
-        if (!text.contains(AuthChallengeMeta.CLIENT_KEY)) {
-            return Optional.empty();
+        if (isSse(buffered)) {
+            return parseSseEvents(text);
         }
-        if (!sse) {
-            return parseChallenge(text);
-        }
+        return parseChallenge(text);
+    }
+
+    private Optional<Challenge> parseSseEvents(String text) {
         for (var line : text.split("\n")) {
-            if (line.startsWith(DATA_PREFIX) && line.contains(AuthChallengeMeta.CLIENT_KEY)) {
+            if (line.startsWith(DATA_PREFIX)) {
                 var challenge =
                         parseChallenge(line.substring(DATA_PREFIX.length()).strip());
                 if (challenge.isPresent()) {
@@ -141,12 +125,7 @@ public class PartialAuthChallengeFilter extends OncePerRequestFilter {
         return Optional.empty();
     }
 
-    /**
-     * Structural marker check on one JSON document: a JSON-RPC response object whose {@code result._meta}
-     * carries a {@value AuthChallengeMeta#CLIENT_KEY} array with at least one string value; the upgrade
-     * status comes from {@link AuthChallengeMeta#statusOfComposedChallenge(String)}, which recognizes only
-     * the parameter fragments this server composes — anything else is not ours.
-     */
+    /** Structural marker check: recognizes only challenges composed by this server. */
     private Optional<Challenge> parseChallenge(String json) {
         var meta = parseMeta(json);
         if (meta == null || !meta.path(AuthChallengeMeta.CLIENT_KEY).isArray()) {
