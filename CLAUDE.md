@@ -183,10 +183,10 @@ request: a buffered POST response carrying the marker on the effective
 the status recognized from the exact `error` parameter fragment this server composed (`AuthChallengeMeta`
 owns both the composition and the recognition; there is no general challenge parser;
 recognition is confined to server-composed values by the structural marker check). Upgrade is possible
-because `BufferingMcpResponse` keeps the real response uncommitted. Otherwise the response passes
-through byte-for-byte as produced. Only POST exchanges are buffered; GET SSE streams are never
-touched. Delivery detection is structural on the server-composed marker only — never add response-body
-heuristics.
+because `ContentCachingResponseWrapper` swallows flushes and keeps the real response uncommitted. Otherwise
+the response passes through byte-for-byte as produced. Only POST exchanges on the effective `HTTP` plane are
+buffered; GET SSE streams and in-band-routed requests are never wrapped. Delivery detection is structural on
+the server-composed marker only — never add response-body heuristics.
 
 On the `in-meta` plane no filter is registered: same attach path, no wrapping or buffering at all.
 `ToolRegistry.composeToolMeta` emits `_meta.securitySchemes` (`noauth` + `oauth2` with discovered scopes)

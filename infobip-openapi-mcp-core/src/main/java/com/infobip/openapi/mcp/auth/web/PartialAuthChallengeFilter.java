@@ -21,6 +21,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.ContentCachingResponseWrapper;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -32,9 +33,11 @@ import tools.jackson.databind.ObjectMapper;
  * real response is still uncommitted. In every other case the response passes through byte-for-byte as
  * produced; the marker needs no rewriting on any path.
  *
- * <p>Only {@code POST} exchanges are inspected: GET SSE streams are long-lived and must never be buffered.
- * Detection is structural (the server-composed result {@code _meta} marker), never heuristic matching of
- * error text; the byte-level check for the marker key only gates parsing, it never triggers on its own.
+ * <p>Only {@code POST} exchanges whose effective plane is {@link ChallengePlane#HTTP} are buffered and
+ * inspected: GET SSE streams are long-lived and must never be buffered, and in-band-only requests have
+ * nothing to upgrade. Detection is structural (the server-composed result {@code _meta} marker), never
+ * heuristic matching of error text; the byte-level check for the marker key only gates parsing, it never
+ * triggers on its own.
  * The upgraded response's status is recovered from the challenge value by recognizing the exact
  * {@code error} parameter fragments this server composed at the catch site — see
  * {@link AuthChallengeMeta#statusOfComposedChallenge(String)}.
@@ -68,28 +71,28 @@ public class PartialAuthChallengeFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
-        // only POST exchanges carry tool results, and only they may be buffered: a long-lived GET SSE
-        // stream wrapped by BufferingMcpResponse would never reach the client, since flushes are swallowed
-        if (!"POST".equalsIgnoreCase(request.getMethod())) {
+        // only POST exchanges carry tool results, and only those whose effective plane may produce an
+        // HTTP challenge may be buffered: a long-lived GET SSE stream and any request that can only
+        // deliver the challenge in-band pass through untouched, byte-for-byte
+        if (!"POST".equalsIgnoreCase(request.getMethod()) || effectivePlane(request) != ChallengePlane.HTTP) {
             filterChain.doFilter(request, response);
             return;
         }
 
-        var buffered = new BufferingMcpResponse(response);
+        var buffered = new ContentCachingResponseWrapper(response);
         filterChain.doFilter(request, buffered);
-        if (buffered.isDelegated()) {
+        if (response.isCommitted()) {
             return;
         }
 
-        var body = buffered.getBody();
-        var sse = isSse(buffered);
-        var challenge = findChallenge(body, sse);
-        if (challenge.isPresent() && effectivePlane(request) == ChallengePlane.HTTP) {
+        var challenge = findChallenge(buffered.getContentAsByteArray(), isSse(buffered));
+        if (challenge.isPresent()) {
+            response.reset();
             writeChallenge(request, response, challenge.get());
             return;
         }
 
-        emit(buffered, response, body);
+        buffered.copyBodyToResponse();
     }
 
     private ChallengePlane effectivePlane(HttpServletRequest request) {
@@ -108,27 +111,6 @@ public class PartialAuthChallengeFilter extends OncePerRequestFilter {
         response.getWriter()
                 .write( // NOSONAR safe content, XSS not possible
                         errorModelWriter.writeErrorModelAsJson(HttpStatus.valueOf(challenge.status()), request, null));
-    }
-
-    private void emit(BufferingMcpResponse buffered, HttpServletResponse response, byte[] body) throws IOException {
-        response.setStatus(buffered.getStatus());
-        var contentType = buffered.getContentType();
-        if (contentType != null) {
-            response.setContentType(contentType);
-        }
-        if (buffered.isEncodingExplicitlySet()) {
-            response.setCharacterEncoding(buffered.getCharacterEncoding());
-        }
-        buffered.getHeadersSnapshot().forEach((name, values) -> {
-            if (HttpHeaders.CONTENT_TYPE.equalsIgnoreCase(name)) {
-                return;
-            }
-            response.setHeader(name, values.getFirst());
-            values.stream().skip(1).forEach(value -> response.addHeader(name, value));
-        });
-        if (body.length > 0) {
-            response.getOutputStream().write(body);
-        }
     }
 
     /**
@@ -193,7 +175,7 @@ public class PartialAuthChallengeFilter extends OncePerRequestFilter {
         }
     }
 
-    private boolean isSse(BufferingMcpResponse buffered) {
+    private boolean isSse(HttpServletResponse buffered) {
         var contentType = buffered.getContentType();
         return contentType != null && contentType.contains(MediaType.TEXT_EVENT_STREAM_VALUE);
     }
