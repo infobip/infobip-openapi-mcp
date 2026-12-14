@@ -318,8 +318,9 @@ With `challenge-plane: http`:
   succeeds.
 
 The challenge is composed onto the tool result and upgraded to the HTTP plane by the framework's delivery filter while
-the response is still uncommitted; this works on the STATELESS and on the STREAMABLE transport protocol alike. Where
-an upgrade is impossible — exchanges whose response was already committed, such as legacy SSE `202` deliveries — the
+the response is still uncommitted; partial authentication requires the STATELESS or the STREAMABLE transport protocol
+and fails startup on the legacy SSE protocol, which carries tool results on a long-lived GET stream where no HTTP
+challenge can ever be produced. Where an upgrade is impossible — exchanges whose response was already committed — the
 tool result instead carries the challenge in its `_meta` as `mcp/www_authenticate`, so the client can still discover
 the login entry point. Enabling OAuth (`infobip.openapi.mcp.security.auth.oauth.enabled`) alongside the HTTP plane is
 recommended so the generated challenges point clients at the authorization server.

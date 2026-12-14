@@ -176,11 +176,13 @@ API error status passes through as a plain `isError` result. Detection lives exc
   instruction text), consumed by in-band hosts and by the filter on upgrade. It is server-composed,
   so neither clients nor API error bodies can forge it.
 
-`PartialAuthChallengeFilter` (registered when the plane may be HTTP, never effective on the legacy SSE
-protocol) decides delivery per request: a buffered POST response carrying the marker on the effective
+`PartialAuthChallengeFilter` (registered when the plane may be HTTP; partial authentication on the legacy
+SSE protocol fails startup, since that protocol can never deliver HTTP challenges) decides delivery per
+request: a buffered POST response carrying the marker on the effective
 `HTTP` plane is discarded and replaced by a transport `401`/`403` + `WWW-Authenticate` + error model —
-the status recovered from the challenge's `error` parameter (`AuthChallengeMeta` owns the mapping;
-parsing is confined to server-composed values by the structural marker check). Upgrade is possible
+the status recognized from the exact `error` parameter fragment this server composed (`AuthChallengeMeta`
+owns both the composition and the recognition; there is no general challenge parser;
+recognition is confined to server-composed values by the structural marker check). Upgrade is possible
 because `BufferingMcpResponse` keeps the real response uncommitted. Otherwise the response passes
 through byte-for-byte as produced. Only POST exchanges are buffered; GET SSE streams are never
 touched. Delivery detection is structural on the server-composed marker only — never add response-body

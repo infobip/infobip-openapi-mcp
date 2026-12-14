@@ -16,8 +16,6 @@ import com.infobip.openapi.mcp.error.ErrorModelWriter;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerStdioDisabledCondition;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties.ServerProtocol;
@@ -40,8 +38,6 @@ import tools.jackson.databind.ObjectMapper;
 @EnableConfigurationProperties(AuthProperties.class)
 @Conditional({AuthEnabledCondition.class, McpServerStdioDisabledCondition.class})
 class AuthConfiguration {
-
-    private static final Logger LOGGER = LoggerFactory.getLogger(AuthConfiguration.class);
 
     @Bean
     @Qualifier(AUTHORIZATION_REST_CLIENT_QUALIFIER)
@@ -108,15 +104,14 @@ class AuthConfiguration {
             var registration = new FilterRegistrationBean<>(new PartialAuthChallengeFilter(
                     authProperties.planeOrDefault(), challengePlaneResolver, errorModelWriter, new ObjectMapper()));
 
-            // the legacy SSE protocol carries tool results on the long-lived GET stream, which must never
-            // be buffered: nothing to upgrade or strip there, so results stay purely in-band instead
-            var sseProtocol = mcpServerProperties.getProtocol() == ServerProtocol.SSE;
-            registration.setEnabled(!sseProtocol);
-            if (sseProtocol) {
-                LOGGER.warn(
-                        "Partial authentication with challenge-plane {} cannot produce HTTP challenges on the SSE"
-                                + " protocol; authorization failures travel in-band as the mcp/www_authenticate key only.",
-                        authProperties.planeOrDefault());
+            // the legacy SSE protocol carries tool results on the long-lived GET stream, which must never be
+            // buffered, so HTTP challenges can never be produced there; partial authentication without them
+            // is not a degraded mode but a misconfiguration, and startup fails with the remedy stated
+            if (mcpServerProperties.getProtocol() == ServerProtocol.SSE) {
+                throw new IllegalStateException(
+                        "Partial authentication (infobip.openapi.mcp.security.auth.partial) requires the"
+                                + " STREAMABLE or STATELESS protocol; on the SSE protocol tool results travel on"
+                                + " the long-lived GET stream, where an HTTP authentication challenge cannot be produced.");
             }
 
             registration.setUrlPatterns(
