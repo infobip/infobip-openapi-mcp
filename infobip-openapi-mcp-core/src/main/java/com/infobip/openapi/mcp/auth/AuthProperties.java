@@ -91,7 +91,7 @@ public record AuthProperties(
     @AssertTrue(
             message =
                     "infobip.openapi.mcp.security.auth.auth-url is required unless infobip.openapi.mcp.security.auth.partial.enabled is true")
-    public boolean isAuthUrlPresent() {
+    public boolean isAuthUrlPresentUnlessPartialAuthenticationEnabled() {
         return partial.enabled() || authUrl != null;
     }
 

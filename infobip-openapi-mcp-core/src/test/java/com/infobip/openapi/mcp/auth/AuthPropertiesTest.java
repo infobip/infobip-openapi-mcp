@@ -34,9 +34,12 @@ class AuthPropertiesTest {
         var fullAuthWithoutUrl = properties(true, null, false, null, null, null);
         var fullAuthWithUrl = properties(true, URI.create("http://api/validate"), false, null, null, null);
 
-        then(partialWithoutUrl.isAuthUrlPresent()).isTrue();
-        then(fullAuthWithoutUrl.isAuthUrlPresent()).isFalse();
-        then(fullAuthWithUrl.isAuthUrlPresent()).isTrue();
+        then(partialWithoutUrl.isAuthUrlPresentUnlessPartialAuthenticationEnabled())
+                .isTrue();
+        then(fullAuthWithoutUrl.isAuthUrlPresentUnlessPartialAuthenticationEnabled())
+                .isFalse();
+        then(fullAuthWithUrl.isAuthUrlPresentUnlessPartialAuthenticationEnabled())
+                .isTrue();
     }
 
     @Test
