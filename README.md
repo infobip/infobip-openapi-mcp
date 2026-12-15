@@ -302,10 +302,10 @@ API itself decides, per tool call, whether authorization is required. `infobip.o
 then picks how an authorization failure reaches the MCP client — `http`, `in-meta`, or `auto` (the default, per-request
 selection).
 
-The statuses treated as authorization failures are the same on every plane and are listed here once: an API answer to
-a tool call counts as an authorization failure only when its status is `401` (no credential valid for the operation) or
-`403` (credential lacks what the operation requires); both trigger the challenge. Every other error status passes
-through as a plain tool error result carrying the API's own body — no challenge, no upgrade.
+An API response to a tool call counts as an authorization failure only when its HTTP status is `401` (no credential
+valid for the operation) or `403` (the credential lacks what the operation requires); those two statuses trigger the
+challenge, identically on every plane. Every other error status passes through as a plain tool error result carrying
+the API's own body — no challenge, no upgrade.
 
 With `challenge-plane: http`:
 
@@ -317,13 +317,12 @@ With `challenge-plane: http`:
   login flow in MCP clients. After the client obtains credentials through the authorization server, the same call
   succeeds.
 
-The challenge is composed onto the tool result and upgraded to the HTTP plane by the framework's delivery filter while
-the response is still uncommitted; partial authentication requires the STATELESS or the STREAMABLE transport protocol
-and fails startup on the legacy SSE protocol, which carries tool results on a long-lived GET stream where no HTTP
-challenge can ever be produced. Where an upgrade is impossible — exchanges whose response was already committed — the
-tool result instead carries the challenge in its `_meta` as `mcp/www_authenticate`, so the client can still discover
-the login entry point. Enabling OAuth (`infobip.openapi.mcp.security.auth.oauth.enabled`) alongside the HTTP plane is
-recommended so the generated challenges point clients at the authorization server.
+The delivery filter upgrades the challenge composed onto the tool result to the HTTP plane while the response is still
+uncommitted, on the STATELESS and STREAMABLE protocols alike. A committed response cannot be upgraded; the challenge
+then stays in the tool result's `_meta` as `mcp/www_authenticate`, where the client can still discover the login
+entry point. Legacy SSE makes every tool result such a committed `202`, so partial authentication fails startup on
+SSE. Enabling OAuth (`infobip.openapi.mcp.security.auth.oauth.enabled`) alongside the HTTP plane is recommended so
+challenges point clients at the authorization server.
 
 #### Mixed authentication
 
