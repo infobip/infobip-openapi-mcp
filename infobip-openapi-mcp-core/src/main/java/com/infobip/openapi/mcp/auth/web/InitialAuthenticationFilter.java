@@ -4,6 +4,8 @@ import com.infobip.openapi.mcp.McpRequestContext;
 import com.infobip.openapi.mcp.McpRequestContextFactory;
 import com.infobip.openapi.mcp.auth.AuthProperties;
 import com.infobip.openapi.mcp.auth.CredentialProvider;
+import com.infobip.openapi.mcp.auth.jwt.JwtVerificationResult;
+import com.infobip.openapi.mcp.auth.jwt.JwtVerifier;
 import com.infobip.openapi.mcp.auth.scope.JwtScopeService;
 import com.infobip.openapi.mcp.auth.scope.WwwAuthenticateProvider;
 import com.infobip.openapi.mcp.enricher.ApiRequestEnricherChain;
@@ -46,6 +48,14 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *   <li>Consumers can supply credentials from any source by replacing the default bean</li>
  * </ul>
  *
+ * <h3>Local JWT verification:</h3>
+ * <p>
+ * When a {@link JwtVerifier} is supplied, the filter does not call the external authentication endpoint. The
+ * credential is verified locally instead: a rejected credential produces the same {@code 401} response as a
+ * missing credential, a verification that cannot be performed (for example because the authorization server is
+ * unreachable) produces {@code 502}, and a verified token is still subject to the scope check.
+ * </p>
+ *
  * <h3>Enrichers Applied:</h3>
  * <p>
  * After the Authorization header is explicitly set, enrichers are applied.
@@ -80,6 +90,7 @@ public class InitialAuthenticationFilter extends OncePerRequestFilter {
     private final Optional<WwwAuthenticateProvider> wwwAuthenticateProvider;
     private final Optional<JwtScopeService> jwtScopeService;
     private final CredentialProvider credentialProvider;
+    private final Optional<JwtVerifier> jwtVerifier;
 
     public InitialAuthenticationFilter(
             RestClient restClient,
@@ -90,6 +101,28 @@ public class InitialAuthenticationFilter extends OncePerRequestFilter {
             Optional<WwwAuthenticateProvider> wwwAuthenticateProvider,
             Optional<JwtScopeService> jwtScopeService,
             CredentialProvider credentialProvider) {
+        this(
+                restClient,
+                authProperties,
+                errorModelWriter,
+                enricherChain,
+                contextFactory,
+                wwwAuthenticateProvider,
+                jwtScopeService,
+                credentialProvider,
+                Optional.empty());
+    }
+
+    public InitialAuthenticationFilter(
+            RestClient restClient,
+            AuthProperties authProperties,
+            ErrorModelWriter errorModelWriter,
+            ApiRequestEnricherChain enricherChain,
+            McpRequestContextFactory contextFactory,
+            Optional<WwwAuthenticateProvider> wwwAuthenticateProvider,
+            Optional<JwtScopeService> jwtScopeService,
+            CredentialProvider credentialProvider,
+            Optional<JwtVerifier> jwtVerifier) {
         this.authProperties = authProperties;
         this.restClient = restClient;
         this.errorModelWriter = errorModelWriter;
@@ -98,6 +131,7 @@ public class InitialAuthenticationFilter extends OncePerRequestFilter {
         this.wwwAuthenticateProvider = wwwAuthenticateProvider;
         this.jwtScopeService = jwtScopeService;
         this.credentialProvider = credentialProvider;
+        this.jwtVerifier = jwtVerifier;
     }
 
     @Override
@@ -115,6 +149,11 @@ public class InitialAuthenticationFilter extends OncePerRequestFilter {
         } catch (RuntimeException exception) {
             LOGGER.error("Failed to provide credential: {}", exception.getMessage(), exception);
             writeWwwAuthenticateResponse(request, response, HttpStatus.UNAUTHORIZED);
+            return;
+        }
+
+        if (jwtVerifier.isPresent()) {
+            verifyLocally(jwtVerifier.get(), authHeader, request, response, filterChain);
             return;
         }
 
@@ -137,6 +176,45 @@ public class InitialAuthenticationFilter extends OncePerRequestFilter {
         } catch (RuntimeException exception) {
             LOGGER.debug("Failed to validate credentials: {}", exception.getMessage(), exception);
             writeErrorResponse(request, response, null, exception);
+        }
+    }
+
+    private void verifyLocally(
+            JwtVerifier verifier,
+            String authHeader,
+            HttpServletRequest request,
+            HttpServletResponse response,
+            FilterChain filterChain)
+            throws ServletException, IOException {
+        JwtVerificationResult result;
+        try {
+            result = verifier.verify(authHeader);
+        } catch (RuntimeException exception) {
+            LOGGER.error("Failed to verify credential: {}", exception.getMessage(), exception);
+            writeErrorResponse(request, response, null, exception);
+            return;
+        }
+
+        switch (result) {
+            case JwtVerificationResult.Valid valid -> {
+                if (jwtScopeService.isPresent() && !jwtScopeService.get().verifyScopes(valid.claims())) {
+                    writeWwwAuthenticateResponse(request, response, HttpStatus.FORBIDDEN);
+                    return;
+                }
+                filterChain.doFilter(request, response);
+            }
+            case JwtVerificationResult.Invalid invalid ->
+                writeWwwAuthenticateResponse(request, response, HttpStatus.UNAUTHORIZED);
+            case JwtVerificationResult.Unavailable unavailable -> {
+                var cause = unavailable.cause();
+                writeErrorResponse(
+                        request,
+                        response,
+                        null,
+                        cause instanceof Exception exception
+                                ? exception
+                                : new IllegalStateException(unavailable.message()));
+            }
         }
     }
 

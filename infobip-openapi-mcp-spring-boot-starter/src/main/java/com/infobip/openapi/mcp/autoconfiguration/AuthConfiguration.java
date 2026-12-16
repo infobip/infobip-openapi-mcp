@@ -5,6 +5,7 @@ import static com.infobip.openapi.mcp.autoconfiguration.Qualifiers.AUTHORIZATION
 import com.infobip.openapi.mcp.McpRequestContextFactory;
 import com.infobip.openapi.mcp.auth.AuthProperties;
 import com.infobip.openapi.mcp.auth.CredentialProvider;
+import com.infobip.openapi.mcp.auth.jwt.JwtVerifier;
 import com.infobip.openapi.mcp.auth.scope.JwtScopeService;
 import com.infobip.openapi.mcp.auth.scope.WwwAuthenticateProvider;
 import com.infobip.openapi.mcp.auth.web.InitialAuthenticationFilter;
@@ -60,7 +61,9 @@ class AuthConfiguration {
             McpRequestContextFactory contextFactory,
             Optional<WwwAuthenticateProvider> wwwAuthenticateProvider,
             Optional<JwtScopeService> jwtScopeService,
-            CredentialProvider credentialProvider) {
+            CredentialProvider credentialProvider,
+            Optional<JwtVerifier> jwtVerifier) {
+        var localVerification = jwtVerifier.filter(verifier -> isJwtVerificationEnabled(authProperties));
         var filter = new InitialAuthenticationFilter(
                 restClient,
                 authProperties,
@@ -69,12 +72,18 @@ class AuthConfiguration {
                 contextFactory,
                 wwwAuthenticateProvider,
                 jwtScopeService,
-                credentialProvider);
+                credentialProvider,
+                localVerification);
 
         var registration = new FilterRegistrationBean<>(filter);
         registration.setUrlPatterns(
                 provideUrlPatterns(mcpServerProperties, mcpServerSseProperties, mcpServerStreamableHttpProperties));
         return registration;
+    }
+
+    private static boolean isJwtVerificationEnabled(AuthProperties authProperties) {
+        return authProperties.oauth() != null
+                && authProperties.oauth().jwtVerification().enabled();
     }
 
     private Collection<String> provideUrlPatterns(

@@ -207,4 +207,16 @@ public class MicrometerMetricService implements MetricService {
             }
         };
     }
+
+    @Override
+    public void recordJwtVerification(String outcome, String reason) {
+        try {
+            var tags = List.of(Tag.of("outcome", outcome), Tag.of("reason", reason));
+            meterRegistry
+                    .counter("com.infobip.openapi.auth.jwt.verification", tags)
+                    .increment();
+        } catch (Exception e) {
+            LOGGER.error("Failed to record JWT verification metric: {}", e.getMessage(), e);
+        }
+    }
 }

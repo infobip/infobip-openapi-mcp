@@ -152,6 +152,7 @@ values itself via `PlusAwareUriEncoder` before building the request URI.
 | `CredentialProvider`      | Supply credentials from any source (HTTP header, vault, env, etc.); replace the default bean                             |
 | `ProgressUpdateProvider`  | Controls the `progress`, `total`, and `message` fields of each `notifications/progress` message; replace the default bean |
 | `ResourceContentsConverter` | Converts the downstream response of a resource read into text or base64 blob contents; replace the default bean |
+| `JwtVerifier`            | Verify the credential locally when `oauth.jwt-verification.enabled` is true (replaces the `auth-url` call); replace the default bean |
 
 Important: filters, enrichers, strategies and providers can be implemented by application code, which is outside the
 framework. You will not see those implementations in this project's source code. This is the supported way to extend and
@@ -162,6 +163,32 @@ customize framework functionality. Take **extra care** to maintain backwards com
 Authentication is handled by `InitialAuthenticationFilter`. When `infobip.openapi.mcp.security.auth.enabled: true`,
 every MCP interaction delegates credential validation to the endpoint at `infobip.openapi.mcp.security.auth.auth-url`.
 OAuth support (`OAuthConfiguration`, `OAuthController`) proxies `/.well-known` endpoints to the authorization server.
+
+`OAuthServerClient` (core, `auth.oauth`) is the single place that talks to the authorization server's metadata
+endpoints. `getOpenIdConfiguration()` and `getOauthAuthorizationServer()` fetch the document on every call (there is no
+caching yet) and return a lenient `AuthorizationServerMetadata` (verbatim JSON plus optional `issuer`/`jwks_uri`). It is
+used by `OAuthController` (proxy endpoints) and by JWT verification. Paths come from `OAuthProperties`. Nothing is
+forwarded from the MCP client request (no `X-Forwarded-For`).
+
+**Local JWT verification** (`infobip.openapi.mcp.security.auth.oauth.jwt-verification.enabled: true`, requires OAuth)
+replaces the `auth-url` call, which then becomes optional (`AuthProperties` validates this combination).
+`JwtVerificationConfiguration` fetches the OpenID Connect configuration **once, at startup, and fails the startup** if it
+cannot be fetched or lacks `issuer`/`jwks_uri` (the issuer is deliberately **not** compared with `oauth.url`). From it
+the configuration registers three beans: `AuthorizationServerMetadata` (qualifier
+`JWT_VERIFICATION_OPENID_CONFIGURATION_QUALIFIER`), a `JWKSource<SecurityContext>` built by `JwkSourceFactory`
+(qualifier `JWT_VERIFICATION_JWK_SOURCE_QUALIFIER`; Nimbus caches keys, refreshes rate limited on unknown `kid`, tolerates
+outages; keys are downloaded through `OAuthServerClient.get(URI)`) and the `JwtVerifier` (default `NimbusJwtVerifier`,
+built from the issuer and the key source). The qualifiers are bean names, so an application can replace the metadata or
+key source by declaring a bean with that name. `JwtScopeService` is registered here too, and only here, because
+registering it globally would make opaque tokens fail the scope check. `AuthConfiguration` hands the verifier to the
+filter only when the property is enabled. The verifier accepts only `Bearer` RSA/EC-signed JWTs and delegates the claim
+checks (`iss`, `aud`, required `exp`, `nbf` when present, clock skew) to Nimbus's `DefaultJWTClaimsVerifier`. Rejections
+are classified into a small `JwtVerificationResult.Invalid.Reason` enum purely from Nimbus exception types (never by
+matching error messages); the Nimbus message is carried in `Invalid.message` for debug logging. The outcome is recorded
+via `MetricService.recordJwtVerification`. The filter maps `Valid` to the scope check
+(`JwtScopeService.verifyScopes(claims)`) then the chain, `Invalid` to the same 401 as a missing credential (no `error`
+attribute in `WWW-Authenticate`), `Unavailable` (signing keys cannot be downloaded) or a throwing verifier to the same 502
+as an `auth-url` failure.
 
 ### Schema Transformation
 

@@ -16,6 +16,7 @@ import org.springframework.validation.annotation.Validated;
  * @param connectTimeout Connection timeout for the validation API call. Default is 5 seconds.
  * @param readTimeout    Read timeout for the validation API call. Default is 5 seconds.
  * @param scopeDiscovery Configuration properties for OAuth scopes.
+ * @param jwtVerification Configuration properties for local JWT verification.
  */
 @Validated
 @ConfigurationProperties(prefix = OAuthProperties.PREFIX)
@@ -25,10 +26,13 @@ public record OAuthProperties(
         Duration connectTimeout,
         Duration readTimeout,
         @NestedConfigurationProperty @Valid WwwAuthenticateProperties wwwAuthenticate,
-        @NestedConfigurationProperty @Valid ScopeProperties scopeDiscovery) {
+        @NestedConfigurationProperty @Valid ScopeProperties scopeDiscovery,
+        @NestedConfigurationProperty @Valid JwtVerificationProperties jwtVerification) {
 
     public static final String PREFIX = AuthProperties.PREFIX + ".oauth";
     public static final String WELL_KNOWN_PATH = "/.well-known/oauth-protected-resource";
+    public static final String OPENID_CONFIGURATION_WELL_KNOWN_PATH = "/.well-known/openid-configuration";
+    public static final String OAUTH_AUTHORIZATION_SERVER_WELL_KNOWN_PATH = "/.well-known/oauth-authorization-server";
 
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(5);
 
@@ -41,6 +45,9 @@ public record OAuthProperties(
         }
         if (readTimeout == null) {
             readTimeout = DEFAULT_TIMEOUT;
+        }
+        if (jwtVerification == null) {
+            jwtVerification = new JwtVerificationProperties(false, null, null);
         }
     }
 

@@ -232,6 +232,73 @@ class JwtScopeServiceTest {
         BDDMockito.then(scopeDiscoveryService).should().getDiscoveredScopes();
     }
 
+    @Test
+    void shouldAcceptVerifiedClaimsContainingAllRequiredScopes() {
+        // Given
+        var givenClaims = new JWTClaimsSet.Builder()
+                .claim(SCOPE_CLAIM, "read write extra")
+                .build();
+        given(scopeDiscoveryService.getDiscoveredScopes()).willReturn(Set.of("read", "write"));
+
+        // When
+        var actual = jwtScopeService.verifyScopes(givenClaims);
+
+        // Then
+        then(actual).isTrue();
+    }
+
+    @Test
+    void shouldRejectVerifiedClaimsMissingARequiredScope() {
+        // Given
+        var givenClaims = new JWTClaimsSet.Builder().claim(SCOPE_CLAIM, "read").build();
+        given(scopeDiscoveryService.getDiscoveredScopes()).willReturn(Set.of("read", "write"));
+
+        // When
+        var actual = jwtScopeService.verifyScopes(givenClaims);
+
+        // Then
+        then(actual).isFalse();
+    }
+
+    @Test
+    void shouldRejectVerifiedClaimsWithoutScopeClaimWhenScopesAreRequired() {
+        // Given
+        var givenClaims = new JWTClaimsSet.Builder().subject("user-1").build();
+        given(scopeDiscoveryService.getDiscoveredScopes()).willReturn(Set.of("read"));
+
+        // When
+        var actual = jwtScopeService.verifyScopes(givenClaims);
+
+        // Then
+        then(actual).isFalse();
+    }
+
+    @Test
+    void shouldRejectVerifiedClaimsWhenScopeClaimIsNotAString() {
+        // Given
+        var givenClaims = new JWTClaimsSet.Builder().claim(SCOPE_CLAIM, 42).build();
+        given(scopeDiscoveryService.getDiscoveredScopes()).willReturn(Set.of("read"));
+
+        // When
+        var actual = jwtScopeService.verifyScopes(givenClaims);
+
+        // Then
+        then(actual).isFalse();
+    }
+
+    @Test
+    void shouldAcceptVerifiedClaimsWithoutScopeClaimWhenNoScopesAreRequired() {
+        // Given
+        var givenClaims = new JWTClaimsSet.Builder().subject("user-1").build();
+        given(scopeDiscoveryService.getDiscoveredScopes()).willReturn(Set.of());
+
+        // When
+        var actual = jwtScopeService.verifyScopes(givenClaims);
+
+        // Then
+        then(actual).isTrue();
+    }
+
     private String givenJwtToken(String scopes) {
         try {
             var claimSet = new JWTClaimsSet.Builder()

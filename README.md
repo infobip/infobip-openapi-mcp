@@ -290,8 +290,8 @@ tool invocation, meaning that the framework does not need to make any API calls 
 credentials still need to be verified framework needs to invoke some API endpoint which only performs the
 authentication. This special endpoint, which is not exposed as a tool but is used only in this auth flow, needs to be
 defined in an externalized configuration property `infobip.openapi.mcp.security.auth.auth-url`. This is needed whenever
-security is enabled. The framework will pass any `Authorization` header from the inbound MCP request to the `auth-url`
-endpoint on the API.
+security is enabled, unless JWT verification, described below, is used instead. The framework will pass any
+`Authorization` header from the inbound MCP request to the `auth-url` endpoint on the API.
 
 #### OAuth
 
@@ -300,6 +300,8 @@ server itself should expose few `/.well-known` HTTP endpoints defined by the OAu
 usually implemented by the OAuth authorization server, and the OpenAPI MCP framework can proxy those calls to make it
 more convenient to expose them from the same server as the rest of MCP features. Some endpoints are implemented and
 exposed directly by the framework, as in acts as OAuth resource server.
+
+The `X-Forwarded-For` header of the MCP client request is not passed on to the authorization server when proxying.
 
 OAuth APIs usually rely on scopes for fine-grained access control, and MCP specification allows for this. OpenAPI MCP
 framework takes the OAUth scope information from the provided OpenAPI specification. The framework looks for scopes
@@ -311,6 +313,39 @@ You can configure what set from all discovered scopes are requested during login
 configuration property `infobip.openapi.mcp.security.auth.oauth.scope-discovery.calculate-minimal-scopes`. When `NONE`
 is used, which is the default, all discovered scopes are requested. When `GREEDY` is used an optimistic greedy algorithm
 picks a subset of scopes which still covers all operations.
+
+#### JWT verification
+
+Some APIs have no endpoint that only validates credentials. When the authorization server issues JWT access tokens, the
+framework can verify them itself instead of calling `auth-url`. Enable this with
+`infobip.openapi.mcp.security.auth.oauth.jwt-verification.enabled`; OAuth must be enabled too, and
+`infobip.openapi.mcp.security.auth.oauth.jwt-verification.audience` must list the audience(s) that your tokens are
+issued for. In this mode `auth-url` is not needed and is never called.
+
+The framework reads the `issuer` and `jwks_uri` values from the [OpenID Connect configuration][25] of the authorization
+server (`<oauth.url>/.well-known/openid-configuration`). It is fetched once, while the application starts, and the
+application does not start if it cannot be obtained or has no `issuer` or `jwks_uri`. Signing keys are downloaded on
+demand, cached, and refreshed when a token uses an unknown key. A token is accepted when:
+
+- it is signed with an RSA or EC key published in the JWK set of the authorization server (symmetric and unsigned tokens
+  are always rejected),
+- its `iss` claim equals the `issuer` from the OpenID Connect configuration,
+- its `aud` claim contains one of the configured audiences,
+- it has not expired (`exp` is required), and `nbf`, when present, has passed. Both allow for a clock skew, configured
+  with `infobip.openapi.mcp.security.auth.oauth.jwt-verification.clock-skew`.
+
+Credentials that are not JWT bearer tokens, such as API keys, are rejected. Scope discovery still applies: a verified
+token must contain all the discovered scopes, otherwise the request is answered with `403`. Responses to rejected
+credentials are identical to the ones produced when `auth-url` is used: `401` with the same `WWW-Authenticate` header
+and error body as a missing credential, and `502` when the authorization server cannot be reached to obtain the signing
+keys.
+
+You can replace the verification logic by declaring your own bean of type
+`com.infobip.openapi.mcp.auth.jwt.JwtVerifier`; it is still activated by the `enabled` property. To use different
+signing keys, for example fixed ones, declare a `JWKSource` bean named
+`com.infobip.openapi.mcp.autoconfiguration.JwtVerificationConfiguration.jwkSource`. The outcome of each
+verification is counted by the `com.infobip.openapi.auth.jwt.verification` metric, tagged with `outcome` (`valid`,
+`invalid`, `unavailable`) and a bounded `reason`.
 
 ### ApiRequestEnricher
 
@@ -756,7 +791,7 @@ kept as a fallback for clients without MCP Apps support.
 | `infobip.openapi.mcp.live-reload.cron-expression`                                  | Cron expression for scheduling OpenAPI specification reload attempts. Uses Spring's cron format (6 fields: second, minute, hour, day-of-month, month, day-of-week). Requires `@EnableScheduling` on your application.                                                                                                                                                                                      | `0 */10 * * * *`               |
 | `infobip.openapi.mcp.live-reload.max-retries`                                      | Maximum number of reload attempts per scheduled execution. The loop terminates early on the first successful reload. Retries only occur on failure, using exponential backoff.                                                                                                                                                                                                                             | `3`                            |
 | `infobip.openapi.mcp.security.auth.enabled`                                        | Enable API authentication. Default is false.                                                                                                                                                                                                                                                                                                                                                               | `false`                        | 
-| `infobip.openapi.mcp.security.auth.auth-url`                                       | The API endpoint URL to validate credentials against.                                                                                                                                                                                                                                                                                                                                                      | `-`                            |
+| `infobip.openapi.mcp.security.auth.auth-url`                                       | The API endpoint URL to validate credentials against. Required unless JWT verification is enabled, in which case it is not used.| `-`                            |
 | `infobip.openapi.mcp.security.auth.connect-timeout`                                | Connection timeout for the validation API call. Default is 5 seconds.                                                                                                                                                                                                                                                                                                                                      | 5 seconds                      |
 | `infobip.openapi.mcp.security.auth.read-timeout`                                   | Read timeout for the validation API call. Default is 5 seconds.                                                                                                                                                                                                                                                                                                                                            | 5 seconds                      |
 | `infobip.openapi.mcp.security.auth.override-external-response`                     | Whether to override the external response with the internal one. This is useful for cases where you want to control the response format or content returned to the client. If set to true, the response will be overridden by the model provided by `com.infobip.openapi.mcp.error.ErrorModelProvider`. Default is false.                                                                                  | `false`                        |
@@ -770,6 +805,9 @@ kept as a fallback for clients without MCP Apps support.
 | `infobip.openapi.mcp.security.auth.oauth.scope-discovery.scope-extensions`         | Scope extensions to read scopes from. Default is an empty string.                                                                                                                                                                                                                                                                                                                                          | `-`                            |
 | `infobip.openapi.mcp.security.auth.oauth.scope-discovery.mandatory-scopes`         | Mandatory scopes that must be present. Scopes should be comma-separated. Default is an empty string.                                                                                                                                                                                                                                                                                                       | `-`                            |
 | `infobip.openapi.mcp.security.auth.oauth.scope-discovery.calculate-minimal-scopes` | Algorithm for calculating the minimal set of scopes that can access all API endpoints. Two values are supported: NONE, which skips calculation and requests all discovered scopes, and GREEDY which uses a greedy algorithm to find a smaller set of scopes that sill covers all operations. Default is NONE.                                                                                              | `NONE`                         |
+| `infobip.openapi.mcp.security.auth.oauth.jwt-verification.enabled` | Verify JWT access tokens in the framework itself (signature, expiry, issuer and audience), using keys discovered from the OpenID Connect configuration of the authorization server, instead of calling `auth-url`. Requires OAuth to be enabled. Default is false. | `false` |
+| `infobip.openapi.mcp.security.auth.oauth.jwt-verification.audience` | Accepted values of the `aud` claim; a token is accepted when it contains at least one of them. Required when JWT verification is enabled. | `-` |
+| `infobip.openapi.mcp.security.auth.oauth.jwt-verification.clock-skew` | Allowed clock skew when checking the `exp` and `nbf` claims. Default is 60 seconds. | 60 seconds |
 
 ## Architecture
 
@@ -846,3 +884,5 @@ This project is licensed under the [MIT License](LICENSE).
 [23]: https://modelcontextprotocol.io/extensions/client-matrix "MCP Apps client support matrix"
 
 [24]: https://github.com/modelcontextprotocol/java-sdk/issues/999 "MCP Java SDK issue #999 — extension capability support"
+
+[25]: https://openid.net/specs/openid-connect-discovery-1_0.html "OpenID Connect Discovery 1.0"

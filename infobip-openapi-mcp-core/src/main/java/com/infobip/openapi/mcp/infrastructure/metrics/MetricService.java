@@ -49,4 +49,12 @@ public interface MetricService {
     void recordLiveReloadExecution(String status);
 
     LiveReloadTimer startLiveReloadTimer();
+
+    /**
+     * Records the outcome of a local JWT verification.
+     *
+     * @param outcome one of {@code valid}, {@code invalid} or {@code unavailable}
+     * @param reason  bounded reason of a rejection, or {@code none} when there is none
+     */
+    default void recordJwtVerification(String outcome, String reason) {}
 }

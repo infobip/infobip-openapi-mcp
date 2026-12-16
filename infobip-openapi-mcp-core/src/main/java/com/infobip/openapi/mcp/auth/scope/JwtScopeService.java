@@ -60,6 +60,25 @@ public class JwtScopeService {
     }
 
     /**
+     * Verifies that already verified token claims contain all required scopes. Uses the "scope" claim, which is
+     * expected to be a space-separated string as per RFC 6749.
+     *
+     * @param claims The claims of a token whose signature and validity were already verified
+     * @return True if all required scopes are present, false otherwise
+     */
+    public boolean verifyScopes(JWTClaimsSet claims) {
+        Set<String> tokenScopes;
+        try {
+            tokenScopes = extractScopes(claims);
+        } catch (ParseException e) {
+            LOGGER.debug("Invalid 'scope' claim in JWT token.", e);
+            tokenScopes = Set.of();
+        }
+        var requiredScopes = scopeDiscoveryService.getDiscoveredScopes();
+        return tokenScopes.containsAll(requiredScopes);
+    }
+
+    /**
      * Decodes a JWT token from the Authorization header. Tokens must be prefixed with "Bearer".
      * Bearer prefix is case-insensitive and leading/trailing whitespace around the token is ignored.
      *
