@@ -67,8 +67,8 @@ There are more technical features that enable customizing various behaviors, lik
 
 ### Prerequisites
 
-OpenAPI MCP framework requires Java version 21 of newer, and is based on [Spring Boot][4] `4.1.x` and [Spring AI][3]
-`2.0.x`.
+OpenAPI MCP framework requires Java version 21 of newer, and is based on [Spring Boot][4] `4.2.x` and [Spring AI][3]
+`2.1.x`.
 
 ### Installation
 
@@ -781,10 +781,10 @@ The framework requires java versions 21 or newer and is compatible with followin
 
 | Dependency       | Version |
 |------------------|---------|
-| Spring Framework | 7.0.x   |
-| Spring Boot      | 4.1.x   |
-| Spring AI        | 2.0.x   |
-| MCP Java SDK     | 2.0.x   |
+| Spring Framework | 7.1.x   |
+| Spring Boot      | 4.2.x   |
+| Spring AI        | 2.1.x   |
+| MCP Java SDK     | 2.2.x   |
 
 For the complete list of dependencies you can consult the `pom.xml` files.
 

@@ -15,6 +15,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerStdioDisabledCondition;
+import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerModernProperties;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerSseProperties;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
@@ -56,6 +57,7 @@ class AuthConfiguration {
             McpServerProperties mcpServerProperties,
             Optional<McpServerSseProperties> mcpServerSseProperties,
             Optional<McpServerStreamableHttpProperties> mcpServerStreamableHttpProperties,
+            Optional<McpServerModernProperties> mcpServerModernProperties,
             ApiRequestEnricherChain enricherChain,
             McpRequestContextFactory contextFactory,
             Optional<WwwAuthenticateProvider> wwwAuthenticateProvider,
@@ -72,35 +74,39 @@ class AuthConfiguration {
                 credentialProvider);
 
         var registration = new FilterRegistrationBean<>(filter);
-        registration.setUrlPatterns(
-                provideUrlPatterns(mcpServerProperties, mcpServerSseProperties, mcpServerStreamableHttpProperties));
+        registration.setUrlPatterns(provideUrlPatterns(
+                mcpServerProperties,
+                mcpServerSseProperties,
+                mcpServerStreamableHttpProperties,
+                mcpServerModernProperties));
         return registration;
     }
 
     private Collection<String> provideUrlPatterns(
             McpServerProperties mcpServerProperties,
             Optional<McpServerSseProperties> mcpServerSseProperties,
-            Optional<McpServerStreamableHttpProperties> mcpServerStreamableHttpProperties) {
+            Optional<McpServerStreamableHttpProperties> mcpServerStreamableHttpProperties,
+            Optional<McpServerModernProperties> mcpServerModernProperties) {
         if (!mcpServerProperties.isEnabled() || mcpServerProperties.isStdio()) {
             return List.of();
         }
 
-        switch (mcpServerProperties.getProtocol()) {
-            case STATELESS, STREAMABLE -> {
-                return mcpServerStreamableHttpProperties
+        return switch (mcpServerProperties.getProtocol()) {
+            case STATELESS, STREAMABLE ->
+                mcpServerStreamableHttpProperties
                         .map(McpServerStreamableHttpProperties::getMcpEndpoint)
                         .map(List::of)
                         .orElse(List.of());
-            }
-            case SSE -> {
+            case SSE ->
                 // todo: Process SSE base path properly
-                return mcpServerSseProperties
+                mcpServerSseProperties
                         .map(properties -> List.of(properties.getSseEndpoint(), properties.getSseMessageEndpoint()))
                         .orElse(List.of());
-            }
-            default -> {
-                return List.of();
-            }
-        }
+            case MODERN ->
+                mcpServerModernProperties
+                        .map(McpServerModernProperties::getMcpEndpoint)
+                        .map(List::of)
+                        .orElse(List.of());
+        };
     }
 }

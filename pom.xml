@@ -50,16 +50,13 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
         <!-- Dependencies: -->
-        <spring-ai.version>2.0.3</spring-ai.version>
-        <spring-boot.version>4.1.3</spring-boot.version>
+        <spring-ai.version>2.1.0</spring-ai.version>
+        <spring-boot.version>4.2.0</spring-boot.version>
         <jspecify.version>1.0.1</jspecify.version>
-        <junit.version>5.14.5</junit.version>
-        <mockito.version>5.23.0</mockito.version>
-        <assertj.version>3.27.7</assertj.version>
         <wiremock.version>3.13.2</wiremock.version>
         <jackson2.version>2.21.9</jackson2.version>
         <jackson3.version>3.1.9</jackson3.version>
-        <tomcat.version>11.0.26</tomcat.version>
+        <tomcat.version>11.0.30</tomcat.version>
     </properties>
 
     <dependencyManagement>
@@ -95,8 +92,10 @@
                 <scope>import</scope>
             </dependency>
 
-            <!-- Tomcat: override for CVE-2026-68525, CVE-2026-65905, CVE-2026-65182 -->
-            <!-- TODO: remove after Spring Boot picks up the new version -->
+            <!-- Tomcat: pinned ahead of Spring Boot 4.2.0 (11.0.27) to remediate CVEs fixed in 11.0.29 and
+                 11.0.30, such as CVE-2026-116830 (HTTP/2 DoS), CVE-2026-135329 (AJP request smuggling) and
+                 CVE-2026-116600 (WebSocket DoS). -->
+            <!-- TODO: remove after Spring Boot manages 11.0.30 or newer -->
             <dependency>
                 <groupId>org.apache.tomcat.embed</groupId>
                 <artifactId>tomcat-embed-core</artifactId>
@@ -128,25 +127,7 @@
             </dependency>
 
             <!-- Testing -->
-            <dependency>
-                <groupId>org.junit</groupId>
-                <artifactId>junit-bom</artifactId>
-                <version>${junit.version}</version>
-                <type>pom</type>
-                <scope>test</scope>
-            </dependency>
-            <dependency>
-                <groupId>org.mockito</groupId>
-                <artifactId>mockito-bom</artifactId>
-                <version>${mockito.version}</version>
-                <scope>test</scope>
-            </dependency>
-            <dependency>
-                <groupId>org.assertj</groupId>
-                <artifactId>assertj-bom</artifactId>
-                <version>${assertj.version}</version>
-                <scope>test</scope>
-            </dependency>
+            <!-- JUnit, Mockito and AssertJ are managed by spring-boot-dependencies -->
             <dependency>
                 <groupId>org.wiremock</groupId>
                 <artifactId>wiremock-standalone</artifactId>

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Upgraded to **Spring AI 2.1.0**, which brings **MCP Java SDK 2.2.0**, and to **Spring Boot 4.2.0** (Spring
+  Framework 7.1, Reactor 2026.0.0). Servers on the SSE, Streamable HTTP, Stateless HTTP and stdio transports keep
+  negotiating the same protocol revisions as before, so existing MCP clients continue to work unchanged. Tomcat embed
+  libraries are upgraded to 11.0.30, ahead of the 11.0.27 that Spring Boot 4.2.0 manages, to remediate CVE-2026-116830,
+  CVE-2026-135329, CVE-2026-116600 and other issues fixed in 11.0.29 and 11.0.30.
+
 ## 1.1.2
 
 ### Fixed

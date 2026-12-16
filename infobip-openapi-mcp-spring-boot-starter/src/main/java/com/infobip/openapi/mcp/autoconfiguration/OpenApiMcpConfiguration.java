@@ -352,6 +352,16 @@ class OpenApiMcpConfiguration {
     }
 
     @Bean
+    @ConditionalOnProperty(prefix = McpServerProperties.CONFIG_PREFIX, name = "protocol", havingValue = "MODERN")
+    public Object modernProtocolNotSupported() {
+        throw new BeanCreationNotAllowedException(
+                "McpServer",
+                "The 2026-07-28 (MODERN) server protocol is not supported yet. "
+                        + "Set '" + McpServerProperties.CONFIG_PREFIX
+                        + ".protocol' to SSE, STREAMABLE or STATELESS.");
+    }
+
+    @Bean
     public McpServerMetaData mcpServerMetaData(Environment environment, OpenApiRegistry registry) {
         return new McpServerMetaData(environment, registry);
     }
