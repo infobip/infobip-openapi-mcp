@@ -23,11 +23,9 @@ import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import com.nimbusds.jwt.proc.ExpiredJWTException;
 import java.text.ParseException;
 import java.time.Clock;
-import java.time.Duration;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -50,20 +48,17 @@ public class NimbusJwtVerifier implements JwtVerifier {
     private static final Logger LOGGER = LoggerFactory.getLogger(NimbusJwtVerifier.class);
 
     private static final String BEARER_PREFIX = "Bearer ";
-    private static final long WARN_INTERVAL_MILLIS = Duration.ofSeconds(30).toMillis();
 
     private static final Set<JWSAlgorithm> ALLOWED_ALGORITHMS = allowedAlgorithms();
 
     private final DefaultJWTProcessor<SecurityContext> processor;
     private final MetricService metricService;
-    private final Clock clock;
-    private final AtomicLong lastKeySourceWarning = new AtomicLong();
 
     /**
-     * @param issuer         the value that the {@code iss} claim of every token must have
-     * @param jwkSource      source of the keys that tokens are signed with
-     * @param properties     accepted audiences and clock skew
-     * @param metricService  receives the outcome of every verification
+     * @param issuer        the value that the {@code iss} claim of every token must have
+     * @param jwkSource     source of the keys that tokens are signed with
+     * @param properties    accepted audiences and clock skew
+     * @param metricService receives the outcome of every verification
      */
     public NimbusJwtVerifier(
             String issuer,
@@ -80,16 +75,13 @@ public class NimbusJwtVerifier implements JwtVerifier {
             MetricService metricService,
             Clock clock) {
         this.metricService = metricService;
-        this.clock = clock;
-        this.processor = new DefaultJWTProcessor<>();
-        this.processor.setJWSKeySelector(new JWSVerificationKeySelector<>(ALLOWED_ALGORITHMS, jwkSource));
-        this.processor.setJWTClaimsSetVerifier(claimsVerifier(issuer, properties, clock));
+        this.processor = createProcessor(issuer, jwkSource, properties, clock);
     }
 
-    private static DefaultJWTClaimsVerifier<SecurityContext> claimsVerifier(
-            String issuer, JwtVerificationProperties properties, Clock clock) {
+    private DefaultJWTProcessor<SecurityContext> createProcessor(
+            String issuer, JWKSource<SecurityContext> jwkSource, JwtVerificationProperties properties, Clock clock) {
         var verifier =
-                new DefaultJWTClaimsVerifier<SecurityContext>(
+                new DefaultJWTClaimsVerifier<>(
                         Set.copyOf(properties.audience()),
                         new JWTClaimsSet.Builder().issuer(issuer).build(),
                         Set.of("exp"),
@@ -100,7 +92,11 @@ public class NimbusJwtVerifier implements JwtVerifier {
                     }
                 };
         verifier.setMaxClockSkew(Math.toIntExact(properties.clockSkew().toSeconds()));
-        return verifier;
+
+        var processor = new DefaultJWTProcessor<>();
+        processor.setJWSKeySelector(new JWSVerificationKeySelector<>(ALLOWED_ALGORITHMS, jwkSource));
+        processor.setJWTClaimsSetVerifier(verifier);
+        return processor;
     }
 
     @Override
@@ -144,7 +140,6 @@ public class NimbusJwtVerifier implements JwtVerifier {
             // No key that could verify the signature was found, as unsupported tokens are rejected above
             return new Invalid(Reason.SIGNATURE_INVALID, e.getMessage());
         } catch (KeySourceException e) {
-            logKeySourceFailure(e);
             return new Unavailable("Signing keys are not available: " + e.getMessage(), e);
         } catch (JOSEException e) {
             LOGGER.warn("Failed to verify token signature: {}", e.getMessage(), e);
@@ -152,16 +147,6 @@ public class NimbusJwtVerifier implements JwtVerifier {
         }
 
         return new Valid(claims);
-    }
-
-    private void logKeySourceFailure(KeySourceException e) {
-        var now = clock.millis();
-        var last = lastKeySourceWarning.get();
-        if (now - last >= WARN_INTERVAL_MILLIS && lastKeySourceWarning.compareAndSet(last, now)) {
-            LOGGER.warn("Failed to obtain signing keys: {}", e.getMessage(), e);
-        } else {
-            LOGGER.debug("Failed to obtain signing keys: {}", e.getMessage(), e);
-        }
     }
 
     private void report(JwtVerificationResult result) {
@@ -172,7 +157,7 @@ public class NimbusJwtVerifier implements JwtVerifier {
                 metricService.recordJwtVerification("invalid", invalid.reason().name());
             }
             case Unavailable unavailable -> {
-                LOGGER.debug("JWT could not be verified: {}", unavailable.message());
+                LOGGER.debug("JWT could not be verified: {}", unavailable.message(), unavailable.cause());
                 metricService.recordJwtVerification("unavailable", "none");
             }
         }

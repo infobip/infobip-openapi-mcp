@@ -5,9 +5,15 @@ import com.infobip.openapi.mcp.auth.oauth.OAuthServerException;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
 import com.nimbusds.jose.proc.SecurityContext;
+import com.nimbusds.jose.util.Resource;
+import com.nimbusds.jose.util.ResourceRetriever;
+import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.Duration;
+import java.util.Objects;
+import org.springframework.http.HttpHeaders;
 
 /**
  * Creates the {@link JWKSource} that serves the signing keys published at a {@code jwks_uri}.
@@ -32,8 +38,7 @@ public final class JwkSourceFactory {
     public static JWKSource<SecurityContext> create(OAuthServerClient oAuthServerClient, URI jwksUri)
             throws OAuthServerException {
         try {
-            return JWKSourceBuilder.<SecurityContext>create(
-                            jwksUri.toURL(), new RestClientResourceRetriever(oAuthServerClient))
+            return JWKSourceBuilder.create(jwksUri.toURL(), resourceRetrieverBaseOn(oAuthServerClient))
                     .cache(CACHE_TTL_MILLIS, REFRESH_TIMEOUT_MILLIS)
                     .rateLimited(true)
                     .retrying(true)
@@ -42,5 +47,17 @@ public final class JwkSourceFactory {
         } catch (MalformedURLException | IllegalArgumentException e) {
             throw new OAuthServerException("Invalid 'jwks_uri': " + jwksUri, e);
         }
+    }
+
+    private static ResourceRetriever resourceRetrieverBaseOn(OAuthServerClient oAuthServerClient) {
+        return url -> {
+            try {
+                var response = oAuthServerClient.get(url.toURI());
+                var contentType = response.getHeaders().getFirst(HttpHeaders.CONTENT_TYPE);
+                return new Resource(Objects.requireNonNull(response.getBody()), contentType);
+            } catch (OAuthServerException | URISyntaxException e) {
+                throw new IOException("Failed to retrieve " + url + ": " + e.getMessage(), e);
+            }
+        };
     }
 }

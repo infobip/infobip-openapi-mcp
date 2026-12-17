@@ -17,6 +17,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 
 class OAuthServerClientTest {
@@ -176,7 +177,8 @@ class OAuthServerClientTest {
         var actual = client.get(URI.create(authorizationServer.baseUrl() + "/realm/jwks"));
 
         // Then
-        then(actual).isEqualTo("{\"keys\":[]}");
+        then(actual.getBody()).isEqualTo("{\"keys\":[]}");
+        then(actual.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_JSON);
     }
 
     /**

@@ -5,8 +5,10 @@ import com.nimbusds.jose.util.JSONObjectUtils;
 import java.net.URI;
 import java.text.ParseException;
 import java.util.Map;
+import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -40,7 +42,7 @@ public class OAuthServerClient {
      * @throws OAuthServerException if the document cannot be fetched or is not a JSON object
      */
     public AuthorizationServerMetadata getOpenIdConfiguration() throws OAuthServerException {
-        return parse(openIdConfigurationUri, get(openIdConfigurationUri));
+        return parse(openIdConfigurationUri, getBody(openIdConfigurationUri));
     }
 
     /**
@@ -49,25 +51,31 @@ public class OAuthServerClient {
      * @throws OAuthServerException if the document cannot be fetched or is not a JSON object
      */
     public AuthorizationServerMetadata getOauthAuthorizationServer() throws OAuthServerException {
-        return parse(oauthAuthorizationServerUri, get(oauthAuthorizationServerUri));
+        return parse(oauthAuthorizationServerUri, getBody(oauthAuthorizationServerUri));
     }
 
     /**
      * Downloads an arbitrary document, such as a JWK set, from the authorization server.
      *
+     * @return the response, whose body is never empty
      * @throws OAuthServerException if the document cannot be downloaded or is empty
      */
-    public String get(URI uri) throws OAuthServerException {
-        String body;
+    public ResponseEntity<String> get(URI uri) throws OAuthServerException {
+        ResponseEntity<String> response;
         try {
-            body = restClient.get().uri(uri).retrieve().body(String.class);
+            response = restClient.get().uri(uri).retrieve().toEntity(String.class);
         } catch (RestClientException e) {
             throw new OAuthServerException("Failed to fetch " + uri + ": " + e.getMessage(), e);
         }
+        var body = response.getBody();
         if (body == null || body.isBlank()) {
             throw new OAuthServerException("Empty response from " + uri);
         }
-        return body;
+        return response;
+    }
+
+    private String getBody(URI uri) throws OAuthServerException {
+        return Objects.requireNonNull(get(uri).getBody());
     }
 
     private static URI wellKnownUri(OAuthProperties oAuthProperties, String path) {
