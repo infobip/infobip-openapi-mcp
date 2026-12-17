@@ -15,7 +15,8 @@ import org.springframework.validation.annotation.Validated;
  *                  Requires OAuth to be enabled. Default is false.
  * @param audience  Accepted values of the {@code aud} claim. A token is accepted when it contains at least one of
  *                  them. Required when verification is enabled.
- * @param clockSkew Allowed clock skew when checking the {@code exp} and {@code nbf} claims. Default is 60 seconds.
+ * @param clockSkew Allowed clock skew when checking the {@code exp} and {@code nbf} claims. Must be a whole number of seconds.
+ *                  Default is 60 seconds.
  */
 @Validated
 @ConfigurationProperties(prefix = JwtVerificationProperties.PREFIX)
@@ -43,5 +44,10 @@ public record JwtVerificationProperties(boolean enabled, List<String> audience, 
     @AssertTrue(message = "Clock skew must not be negative")
     public boolean isClockSkewValid() {
         return !clockSkew.isNegative();
+    }
+
+    @AssertTrue(message = "Clock skew must be a whole number of seconds")
+    public boolean isClockSkewPrecisionValid() {
+        return clockSkew.getNano() == 0;
     }
 }

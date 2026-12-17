@@ -219,4 +219,14 @@ public class MicrometerMetricService implements MetricService {
             LOGGER.error("Failed to record JWT verification metric: {}", e.getMessage(), e);
         }
     }
+
+    @Override
+    public void recordScopeCheck(String outcome, String reason) {
+        try {
+            var tags = List.of(Tag.of("outcome", outcome), Tag.of("reason", reason));
+            meterRegistry.counter("com.infobip.openapi.auth.scope.check", tags).increment();
+        } catch (Exception e) {
+            LOGGER.error("Failed to record scope check metric: {}", e.getMessage(), e);
+        }
+    }
 }

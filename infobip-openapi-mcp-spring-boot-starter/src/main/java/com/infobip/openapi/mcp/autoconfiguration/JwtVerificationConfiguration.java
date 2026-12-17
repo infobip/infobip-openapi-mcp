@@ -100,7 +100,7 @@ class JwtVerificationConfiguration {
     @Bean
     @ConditionalOnMissingBean
     @ConditionalOnBean(ScopeDiscoveryService.class)
-    public JwtScopeService jwtScopeService(ScopeDiscoveryService scopeDiscoveryService) {
-        return new JwtScopeService(scopeDiscoveryService);
+    public JwtScopeService jwtScopeService(ScopeDiscoveryService scopeDiscoveryService, MetricService metricService) {
+        return new JwtScopeService(scopeDiscoveryService, metricService);
     }
 }

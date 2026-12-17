@@ -9,17 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Local JWT verification, as an alternative to validating credentials through `auth-url`. When
-  `infobip.openapi.mcp.security.auth.oauth.jwt-verification.enabled` is `true`, the framework verifies the signature,
-  expiry, issuer and audience of bearer tokens itself, using the signing keys and issuer published in the OpenID Connect
-  configuration of the authorization server. This makes it possible to protect APIs that have no endpoint for validating
-  credentials; `auth-url` is then optional and no longer called. The accepted audiences are configured with
-  `infobip.openapi.mcp.security.auth.oauth.jwt-verification.audience`, and the tolerated clock difference with
-  `infobip.openapi.mcp.security.auth.oauth.jwt-verification.clock-skew`. Scope checks are applied to verified tokens,
-  rejected credentials get the same responses as before, and the outcome of each verification is counted by the
-  `com.infobip.openapi.auth.jwt.verification` metric. The OpenID Connect configuration is fetched once at startup, and
-  the application does not start if the authorization server cannot be reached. The verification logic can be replaced
-  by providing a custom `JwtVerifier` bean, and the signing keys by providing a `JWKSource` bean.
+- Local JWT verification, as an alternative to validating credentials through `auth-url`. The framework verifies
+  bearer tokens itself, using the signing keys published by the authorization server, which makes it possible to protect
+  APIs that have no endpoint for validating credentials. Enable it with
+  `infobip.openapi.mcp.security.auth.oauth.jwt-verification.enabled` and list the accepted token audiences in
+  `infobip.openapi.mcp.security.auth.oauth.jwt-verification.audience`.
 
 ### Changed
 

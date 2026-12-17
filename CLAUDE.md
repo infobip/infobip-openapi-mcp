@@ -185,7 +185,9 @@ filter only when the property is enabled. The verifier accepts only `Bearer` RSA
 checks (`iss`, `aud`, required `exp`, `nbf` when present, clock skew) to Nimbus's `DefaultJWTClaimsVerifier`. Rejections
 are classified into a small `JwtVerificationResult.Invalid.Reason` enum purely from Nimbus exception types (never by
 matching error messages); the Nimbus message is carried in `Invalid.message` for debug logging. The outcome is recorded
-via `MetricService.recordJwtVerification`. The filter maps `Valid` to the scope check
+via `MetricService.recordJwtVerification`. `JwtScopeService` records every scope check via
+`MetricService.recordScopeCheck` (`outcome` plus `reason` `none`/`NO_SCOPES`/`MISSING_SCOPES`); note that a token counted
+as `valid` can still be rejected with 403 by the scope check that follows. The filter maps `Valid` to the scope check
 (`JwtScopeService.verifyScopes(claims)`) then the chain, `Invalid` to the same 401 as a missing credential (no `error`
 attribute in `WWW-Authenticate`), `Unavailable` (signing keys cannot be downloaded) or a throwing verifier to the same 502
 as an `auth-url` failure.

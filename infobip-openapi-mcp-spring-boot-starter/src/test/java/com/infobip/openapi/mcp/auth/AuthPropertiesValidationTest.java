@@ -9,6 +9,8 @@ import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class AuthPropertiesValidationTest {
 
@@ -99,6 +101,22 @@ class AuthPropertiesValidationTest {
                 .containsExactly("JWT verification requires OAuth to be enabled");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"PT1.5S", "PT0.5S", "PT0.001S", "PT60.1S"})
+    void shouldRejectClockSkewThatIsNotAWholeNumberOfSeconds(String givenClockSkew) {
+        // Given
+        var givenProperties = authProperties(
+                null, oauth(true, new JwtVerificationProperties(true, List.of("aud"), Duration.parse(givenClockSkew))));
+
+        // When
+        var actual = validator.validate(givenProperties);
+
+        // Then
+        then(actual)
+                .extracting(violation -> violation.getMessage())
+                .containsExactly("Clock skew must be a whole number of seconds");
+    }
+
     @Test
     void shouldRejectNegativeClockSkew() {
         // Given
@@ -110,6 +128,20 @@ class AuthPropertiesValidationTest {
 
         // Then
         then(actual).extracting(violation -> violation.getMessage()).containsExactly("Clock skew must not be negative");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PT0S", "PT1S", "PT60S", "PT5M"})
+    void shouldAcceptClockSkewThatIsAWholeNumberOfSeconds(String givenClockSkew) {
+        // Given
+        var givenProperties = authProperties(
+                null, oauth(true, new JwtVerificationProperties(true, List.of("aud"), Duration.parse(givenClockSkew))));
+
+        // When
+        var actual = validator.validate(givenProperties);
+
+        // Then
+        then(actual).isEmpty();
     }
 
     @Test

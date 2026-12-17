@@ -316,11 +316,12 @@ picks a subset of scopes which still covers all operations.
 
 #### JWT verification
 
-Some APIs have no endpoint that only validates credentials. When the authorization server issues JWT access tokens, the
+Some APIs have no endpoint that can validate arbitrary credentials. When the authorization server issues JWT access tokens, the
 framework can verify them itself instead of calling `auth-url`. Enable this with
 `infobip.openapi.mcp.security.auth.oauth.jwt-verification.enabled`; OAuth must be enabled too, and
 `infobip.openapi.mcp.security.auth.oauth.jwt-verification.audience` must list the audience(s) that your tokens are
-issued for. In this mode `auth-url` is not needed and is never called.
+issued for. In this mode `auth-url` is 
+not needed and is never called.
 
 The framework reads the `issuer` and `jwks_uri` values from the [OpenID Connect configuration][25] of the authorization
 server (`<oauth.url>/.well-known/openid-configuration`). It is fetched once, while the application starts, and the
@@ -345,7 +346,10 @@ You can replace the verification logic by declaring your own bean of type
 signing keys, for example fixed ones, declare a `JWKSource` bean named
 `com.infobip.openapi.mcp.autoconfiguration.JwtVerificationConfiguration.jwkSource`. The outcome of each
 verification is counted by the `com.infobip.openapi.auth.jwt.verification` metric, tagged with `outcome` (`valid`,
-`invalid`, `unavailable`) and a bounded `reason`.
+`invalid`, `unavailable`) and a bounded `reason`. The scope check that follows is counted by the
+`com.infobip.openapi.auth.scope.check` metric, tagged with `outcome` (`sufficient`, `insufficient`) and `reason`
+(`none`, `NO_SCOPES` when the token carries no `scope` claim, `MISSING_SCOPES` when it lacks some of the required
+scopes).
 
 ### ApiRequestEnricher
 
@@ -807,7 +811,7 @@ kept as a fallback for clients without MCP Apps support.
 | `infobip.openapi.mcp.security.auth.oauth.scope-discovery.calculate-minimal-scopes` | Algorithm for calculating the minimal set of scopes that can access all API endpoints. Two values are supported: NONE, which skips calculation and requests all discovered scopes, and GREEDY which uses a greedy algorithm to find a smaller set of scopes that sill covers all operations. Default is NONE.                                                                                              | `NONE`                         |
 | `infobip.openapi.mcp.security.auth.oauth.jwt-verification.enabled` | Verify JWT access tokens in the framework itself (signature, expiry, issuer and audience), using keys discovered from the OpenID Connect configuration of the authorization server, instead of calling `auth-url`. Requires OAuth to be enabled. Default is false. | `false` |
 | `infobip.openapi.mcp.security.auth.oauth.jwt-verification.audience` | Accepted values of the `aud` claim; a token is accepted when it contains at least one of them. Required when JWT verification is enabled. | `-` |
-| `infobip.openapi.mcp.security.auth.oauth.jwt-verification.clock-skew` | Allowed clock skew when checking the `exp` and `nbf` claims. Default is 60 seconds. | 60 seconds |
+| `infobip.openapi.mcp.security.auth.oauth.jwt-verification.clock-skew` | Allowed clock skew when checking the `exp` and `nbf` claims. Must be a whole number of seconds. Default is 60 seconds.| 60 seconds |
 
 ## Architecture
 
