@@ -1,10 +1,13 @@
 package com.infobip.openapi.mcp.auth.scope;
 
+import com.infobip.openapi.mcp.auth.AuthChallengeMeta;
 import com.infobip.openapi.mcp.auth.OAuthProperties;
 import com.infobip.openapi.mcp.config.ApiBaseUrlProvider;
 import com.infobip.openapi.mcp.util.XForwardedHostCalculator;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.web.util.UriComponentsBuilder;
 
 /**
@@ -16,6 +19,8 @@ import org.springframework.web.util.UriComponentsBuilder;
  * </p>
  */
 public class WwwAuthenticateProvider {
+
+    private static final String CHALLENGE_ERROR_DESCRIPTION = "You need to provide valid credentials to continue";
 
     private final OAuthProperties oAuthProperties;
     private final Optional<ScopeDiscoveryService> scopeDiscoveryService;
@@ -44,7 +49,7 @@ public class WwwAuthenticateProvider {
      * @return the formatted WWW-Authenticate header value
      */
     public String buildWwwAuthenticateHeader(HttpServletRequest request) {
-        return buildWwwAuthenticateHeader(request, false);
+        return buildWwwAuthenticateHeader(request, null, null);
     }
 
     /**
@@ -59,10 +64,22 @@ public class WwwAuthenticateProvider {
      * @return the formatted WWW-Authenticate header value with error information
      */
     public String buildWwwAuthenticateHeaderWithScopeError(HttpServletRequest request) {
-        return buildWwwAuthenticateHeader(request, true);
+        return buildWwwAuthenticateHeader(request, AuthChallengeMeta.ERROR_INSUFFICIENT_SCOPE, null);
     }
 
-    private String buildWwwAuthenticateHeader(HttpServletRequest request, boolean isInsufficientScope) {
+    /**
+     * The in-band challenge value for hosts reading authorization hints from the MCP layer: their format
+     * requires both {@code error} and {@code error_description}, and the error is status-faithful
+     * ({@code invalid_token} for a {@code 401}, {@code insufficient_scope} for a {@code 403}) so the
+     * delivery filter can recover the status from it.
+     */
+    public String buildWwwAuthenticateChallenge(HttpServletRequest request, HttpStatusCode status) {
+        return buildWwwAuthenticateHeader(
+                request, AuthChallengeMeta.challengeErrorFor(status), CHALLENGE_ERROR_DESCRIPTION);
+    }
+
+    private String buildWwwAuthenticateHeader(
+            HttpServletRequest request, @Nullable String error, @Nullable String errorDescription) {
         var wwwAuthenticateProperties = oAuthProperties.wwwAuthenticate();
 
         var builder =
@@ -91,10 +108,17 @@ public class WwwAuthenticateProvider {
             }
         });
 
-        if (isInsufficientScope) {
+        if (error != null) {
             stringBuilder.append(", error=");
             stringBuilder.append("\"");
-            stringBuilder.append("insufficient_scope");
+            stringBuilder.append(error);
+            stringBuilder.append("\"");
+        }
+
+        if (errorDescription != null) {
+            stringBuilder.append(", error_description=");
+            stringBuilder.append("\"");
+            stringBuilder.append(errorDescription);
             stringBuilder.append("\"");
         }
 
