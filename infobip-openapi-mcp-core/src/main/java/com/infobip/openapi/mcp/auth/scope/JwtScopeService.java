@@ -1,11 +1,14 @@
 package com.infobip.openapi.mcp.auth.scope;
 
+import com.infobip.openapi.mcp.infrastructure.metrics.MetricService;
+import com.infobip.openapi.mcp.infrastructure.metrics.NoOpMetricService;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.JWTParser;
 import java.text.ParseException;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,9 +42,19 @@ public class JwtScopeService {
     public static final Logger LOGGER = LoggerFactory.getLogger(JwtScopeService.class);
 
     private final ScopeDiscoveryService scopeDiscoveryService;
+    private final MetricService metricService;
 
     public JwtScopeService(ScopeDiscoveryService scopeDiscoveryService) {
+        this(scopeDiscoveryService, new NoOpMetricService());
+    }
+
+    /**
+     * @param scopeDiscoveryService provides the scopes that tokens must carry
+     * @param metricService         receives the outcome of every scope check
+     */
+    public JwtScopeService(ScopeDiscoveryService scopeDiscoveryService, MetricService metricService) {
         this.scopeDiscoveryService = scopeDiscoveryService;
+        this.metricService = metricService;
     }
 
     /**
@@ -54,9 +67,43 @@ public class JwtScopeService {
      * @return True if all required scopes are present, false otherwise
      */
     public boolean verifyScopesFromHeader(String authHeader) {
-        var tokenScopes = decodeJwtTokenAndExtractScopes(authHeader);
+        return checkScopes(decodeJwtTokenAndExtractScopes(authHeader));
+    }
+
+    /**
+     * Verifies that already verified token claims contain all required scopes. Uses the "scope" claim, which is
+     * expected to be a space-separated string as per RFC 6749.
+     *
+     * @param claims The claims of a token whose signature and validity were already verified
+     * @return True if all required scopes are present, false otherwise
+     */
+    public boolean verifyScopes(JWTClaimsSet claims) {
+        Set<String> tokenScopes;
+        try {
+            tokenScopes = extractScopes(claims);
+        } catch (ParseException e) {
+            LOGGER.debug("Invalid 'scope' claim in JWT token.", e);
+            tokenScopes = Set.of();
+        }
+        return checkScopes(tokenScopes);
+    }
+
+    private boolean checkScopes(Set<String> tokenScopes) {
         var requiredScopes = scopeDiscoveryService.getDiscoveredScopes();
-        return tokenScopes.containsAll(requiredScopes);
+        if (tokenScopes.containsAll(requiredScopes)) {
+            metricService.recordScopeCheck("sufficient", "none");
+            return true;
+        }
+        metricService.recordScopeCheck("insufficient", tokenScopes.isEmpty() ? "NO_SCOPES" : "MISSING_SCOPES");
+        if (LOGGER.isDebugEnabled()) {
+            var missingScopes = new TreeSet<>(requiredScopes);
+            missingScopes.removeAll(tokenScopes);
+            LOGGER.debug(
+                    "Token has insufficient scopes. Present: {}, missing: {}",
+                    new TreeSet<>(tokenScopes),
+                    missingScopes);
+        }
+        return false;
     }
 
     /**

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Local JWT verification, as an alternative to validating credentials through `auth-url`. The framework verifies
+  bearer tokens itself, using the signing keys published by the authorization server, which makes it possible to protect
+  APIs that have no endpoint for validating credentials. Enable it with
+  `infobip.openapi.mcp.security.auth.oauth.jwt-verification.enabled` and list the accepted token audiences in
+  `infobip.openapi.mcp.security.auth.oauth.jwt-verification.audience`.
+
+### Changed
+
+- The `/.well-known/oauth-authorization-server` and `/.well-known/openid-configuration` endpoints no longer pass the
+  `X-Forwarded-For` header of the MCP client request on to the authorization server.
+
 ## 1.1.2
 
 ### Fixed

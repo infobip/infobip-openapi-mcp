@@ -143,11 +143,15 @@ The framework ships with several built-in filters that are enabled by default:
 > properties. There are two ways to prepare OpenAPI specification for this:
 >
 > 1. You can make a dedicated OpenAPI specification for your MCP servers. This can be done either from scratch, or by
+
      transforming the original specification with something like [OpenAPI overlays][12]. This transformation can be
      automated as part of your CI pipeline. In this case your MCP server will receive the limited-scope specification
      with only the elements that you selected to expose to AI agents.
+
 > 2. Alternatively, you can provide MCP server with the original, fully featured specification and narrow down its scope
+
      by implementing OpenAPI filters in your application code.
+
 >
 > Both approaches can be combined.
 
@@ -157,11 +161,11 @@ OpenAPI allows parameters to be serialized in different [styles][19], with or wi
 currently only supports the OpenAPI default: `form` style with `explode: true` for query and cookie parameters, and
 `simple` style with `explode: false` for header parameters. Given a parameter named `color`:
 
-| Value                        | Query (`form`, `explode: true`)      | Header (`simple`, `explode: false`) | Cookie (`form`, `explode: true`)      |
-|-------------------------------|---------------------------------------|----------------------------------------|---------------------------------------|
-| `"blue"`                      | `color=blue`                          | `color: blue`                           | `color=blue`                          |
-| `["blue","black","brown"]`    | `color=blue&color=black&color=brown`  | `color: blue,black,brown`               | `color=blue; color=black; color=brown`|
-| `{"R":100,"G":200,"B":150}`  | `R=100&G=200&B=150`                   | `color: R,100,G,200,B,150`              | `R=100; G=200; B=150`                 |
+| Value                       | Query (`form`, `explode: true`)      | Header (`simple`, `explode: false`) | Cookie (`form`, `explode: true`)       |
+|-----------------------------|--------------------------------------|-------------------------------------|----------------------------------------|
+| `"blue"`                    | `color=blue`                         | `color: blue`                       | `color=blue`                           |
+| `["blue","black","brown"]`  | `color=blue&color=black&color=brown` | `color: blue,black,brown`           | `color=blue; color=black; color=brown` |
+| `{"R":100,"G":200,"B":150}` | `R=100&G=200&B=150`                  | `color: R,100,G,200,B,150`          | `R=100; G=200; B=150`                  |
 
 Note that a query or cookie object value is exploded into one parameter per property, named after the property rather
 than `color`, matching the OpenAPI specification for `form` style with `explode: true`. A header object value instead
@@ -290,8 +294,8 @@ tool invocation, meaning that the framework does not need to make any API calls 
 credentials still need to be verified framework needs to invoke some API endpoint which only performs the
 authentication. This special endpoint, which is not exposed as a tool but is used only in this auth flow, needs to be
 defined in an externalized configuration property `infobip.openapi.mcp.security.auth.auth-url`. This is needed whenever
-security is enabled. The framework will pass any `Authorization` header from the inbound MCP request to the `auth-url`
-endpoint on the API.
+security is enabled, unless JWT verification, described below, is used instead. The framework will pass any
+`Authorization` header from the inbound MCP request to the `auth-url` endpoint on the API.
 
 #### OAuth
 
@@ -300,6 +304,8 @@ server itself should expose few `/.well-known` HTTP endpoints defined by the OAu
 usually implemented by the OAuth authorization server, and the OpenAPI MCP framework can proxy those calls to make it
 more convenient to expose them from the same server as the rest of MCP features. Some endpoints are implemented and
 exposed directly by the framework, as in acts as OAuth resource server.
+
+The `X-Forwarded-For` header of the MCP client request is not passed on to the authorization server when proxying.
 
 OAuth APIs usually rely on scopes for fine-grained access control, and MCP specification allows for this. OpenAPI MCP
 framework takes the OAUth scope information from the provided OpenAPI specification. The framework looks for scopes
@@ -311,6 +317,47 @@ You can configure what set from all discovered scopes are requested during login
 configuration property `infobip.openapi.mcp.security.auth.oauth.scope-discovery.calculate-minimal-scopes`. When `NONE`
 is used, which is the default, all discovered scopes are requested. When `GREEDY` is used an optimistic greedy algorithm
 picks a subset of scopes which still covers all operations.
+
+#### JWT verification
+
+Some APIs have no endpoint that can validate arbitrary credentials. When the authorization server issues JWT access
+tokens, the
+framework can verify them itself instead of calling `auth-url`. Enable this with
+`infobip.openapi.mcp.security.auth.oauth.jwt-verification.enabled`; OAuth must be enabled too, and
+`infobip.openapi.mcp.security.auth.oauth.jwt-verification.audience` must list the audience(s) that your tokens are
+issued for. In this mode `auth-url` is
+not needed and is never called.
+
+The framework reads the `issuer` and `jwks_uri` values from the [OpenID Connect configuration][25] of the authorization
+server (`<oauth.url>/.well-known/openid-configuration`). It is fetched once, while the application starts, and the
+application does not start if it cannot be obtained or has no `issuer` or `jwks_uri`. Signing keys are downloaded on
+demand, cached, and refreshed when a token uses an unknown key. A token is accepted when:
+
+- it is signed with an RSA or EC key published in the JWK set of the authorization server (symmetric and unsigned tokens
+  are always rejected),
+- its `iss` claim equals the `issuer` from the OpenID Connect configuration,
+- its `aud` claim contains one of the configured audiences,
+- it has not expired (`exp` is required), and `nbf`, when present, has passed. Both allow for a clock skew, configured
+  with `infobip.openapi.mcp.security.auth.oauth.jwt-verification.clock-skew`.
+
+Credentials that are not JWT bearer tokens, such as API keys, are rejected. Scope discovery still applies: a verified
+token must carry all the discovered scopes in its `scope` claim, otherwise the request is answered with `403`. Some
+authorization servers do not issue tokens like that. For such servers set
+`infobip.openapi.mcp.security.auth.oauth.jwt-verification.scope-check-enabled` to `false`. Tokens are then no longer
+checked for scopes, while scopes are still discovered and advertised to MCP clients as before. Responses to rejected
+credentials are identical to the ones produced when `auth-url` is used: `401` with the same `WWW-Authenticate` header
+and error body as a missing credential, and `502` when the authorization server cannot be reached to obtain the signing
+keys.
+
+You can replace the verification logic by declaring your own bean of type
+`com.infobip.openapi.mcp.auth.jwt.JwtVerifier`; it is still activated by the `enabled` property. To use different
+signing keys, for example fixed ones, declare a `JWKSource` bean named
+`com.infobip.openapi.mcp.autoconfiguration.JwtVerificationConfiguration.jwkSource`. The outcome of each
+verification is counted by the `com.infobip.openapi.auth.jwt.verification` metric, tagged with `outcome` (`valid`,
+`invalid`, `unavailable`) and a bounded `reason`. The scope check that follows is counted by the
+`com.infobip.openapi.auth.scope.check` metric, tagged with `outcome` (`sufficient`, `insufficient`) and `reason`
+(`none`, `NO_SCOPES` when the token carries no `scope` claim, `MISSING_SCOPES` when it lacks some of the required
+scopes).
 
 ### ApiRequestEnricher
 
@@ -362,11 +409,11 @@ can break the processing chain, thus preventing the downstream API call from bei
 Each chain ends with a default filter which performs the actual work. It is registered with the lowest precedence, so
 you can preempt it by using any precedence higher than that.
 
-| MCP primitive | Filter interface                                       | Default filter (lowest precedence)                                                                 |
-|---------------|--------------------------------------------------------|----------------------------------------------------------------------------------------------------|
-| Tools         | `com.infobip.openapi.mcp.openapi.tool.ToolCallFilter`  | `com.infobip.openapi.mcp.openapi.tool.RegisteredTool` — makes the HTTP API call                    |
-| Prompts       | `com.infobip.openapi.mcp.prompt.PromptCallFilter`      | `com.infobip.openapi.mcp.prompt.RegisteredPrompt` — renders the inline template or calls the backend |
-| Resources     | `com.infobip.openapi.mcp.resource.ResourceCallFilter`  | `com.infobip.openapi.mcp.resource.RegisteredResource` — makes the HTTP API call                    |
+| MCP primitive | Filter interface                                      | Default filter (lowest precedence)                                                                   |
+|---------------|-------------------------------------------------------|------------------------------------------------------------------------------------------------------|
+| Tools         | `com.infobip.openapi.mcp.openapi.tool.ToolCallFilter` | `com.infobip.openapi.mcp.openapi.tool.RegisteredTool` — makes the HTTP API call                      |
+| Prompts       | `com.infobip.openapi.mcp.prompt.PromptCallFilter`     | `com.infobip.openapi.mcp.prompt.RegisteredPrompt` — renders the inline template or calls the backend |
+| Resources     | `com.infobip.openapi.mcp.resource.ResourceCallFilter` | `com.infobip.openapi.mcp.resource.RegisteredResource` — makes the HTTP API call                      |
 
 ### JSON serialization
 
@@ -543,7 +590,7 @@ the `servers` entry in the OpenAPI specification).
 
 An operation that a prompt resolves through is removed from the tool list, so it is exposed either as a prompt or as a
 tool, never both. This applies to the `GET` operation whose key under `paths` is exactly equal to a relative
-`resolve.path`; a `POST` operation on the same path is a different operation and stays a tool. An absolute `resolve.path`
+`resolve.path`; a `POST` operation on the same path is a different operation and stays a tool. An absolute`resolve.path`
 (`http://` or `https://`) targets a different server, so it does not hide any operation of this API.
 
 For backend-resolved prompts, the endpoint must return a JSON response with the following structure:
@@ -552,8 +599,14 @@ For backend-resolved prompts, the endpoint must return a JSON response with the 
 {
   "description": "Greet a user",
   "messages": [
-    {"role": "user", "content": "Generate a greeting for Alice."},
-    {"role": "assistant", "content": "Hello Alice, welcome!"}
+    {
+      "role": "user",
+      "content": "Generate a greeting for Alice."
+    },
+    {
+      "role": "assistant",
+      "content": "Hello Alice, welcome!"
+    }
   ]
 }
 ```
@@ -607,12 +660,12 @@ static resources with a concrete `uri`; operations with parameters become resour
 keeps path parameters as `{param}` placeholders and appends query parameters as an [RFC 6570][21] form-style
 expansion:
 
-| Operation           | Parameters                | Resource URI                 | Kind              |
-|---------------------|---------------------------|------------------------------|-------------------|
-| `GET /status`       | none                      | `api://status`               | Resource          |
-| `GET /users/{id}`   | `id` (path)               | `api://users/{id}`           | Resource template |
-| `GET /users`        | `expand` (query)          | `api://users{?expand}`       | Resource template |
-| `GET /users/{id}`   | `id` (path), `expand` (query) | `api://users/{id}{?expand}` | Resource template |
+| Operation         | Parameters                    | Resource URI                | Kind              |
+|-------------------|-------------------------------|-----------------------------|-------------------|
+| `GET /status`     | none                          | `api://status`              | Resource          |
+| `GET /users/{id}` | `id` (path)                   | `api://users/{id}`          | Resource template |
+| `GET /users`      | `expand` (query)              | `api://users{?expand}`      | Resource template |
+| `GET /users/{id}` | `id` (path), `expand` (query) | `api://users/{id}{?expand}` | Resource template |
 
 Parameters declared on the OpenAPI Path Item are inherited by the operation and taken into account, with operation
 level parameters overriding inherited ones of the same name.
@@ -645,7 +698,7 @@ public ResourceContentsConverter resourceContentsConverter() {
 Query parameter values in the resource URI are percent-decoded as URI components (a literal `+` stays a `+`, it is
 not treated as a space) and re-encoded when forwarded to the backend.
 Query parameters that are not declared on the operation are dropped and logged rather than forwarded, so clients
-cannot inject arbitrary parameters into the backend call. Credentials are supplied by the configured `CredentialProvider`
+cannot inject arbitrary parameters into the backend call. Credentials are supplied by the configured`CredentialProvider`
 and requests pass through the registered `ApiRequestEnricher` beans, exactly as for tool calls. Reads can be
 intercepted by implementing `ResourceCallFilter`.
 
@@ -682,7 +735,7 @@ paths:
       operationId: getUsers
       x-mcp-app:
         resourceUri: ui://users-dashboard    # required, must start with ui://
-        visibility: [model, app]             # optional, defaults to host-defined
+        visibility: [ model, app ]             # optional, defaults to host-defined
       responses:
         "200":
           content:
@@ -711,11 +764,11 @@ register that resource itself.
 In addition to the usual text content, a successful call of an app-linked tool also returns `structuredContent` —
 a JSON object the rendered UI can read:
 
-| Declared JSON response schema                  | `structuredContent`                              |
-|------------------------------------------------|--------------------------------------------------|
-| object                                         | the response, as-is                              |
-| array or scalar                                | wrapped as `{"result": <response>}`              |
-| not decidable upfront (e.g. `$ref`, combinators) | decided by the runtime response shape          |
+| Declared JSON response schema                    | `structuredContent`                   |
+|--------------------------------------------------|---------------------------------------|
+| object                                           | the response, as-is                   |
+| array or scalar                                  | wrapped as `{"result": <response>}`   |
+| not decidable upfront (e.g. `$ref`, combinators) | decided by the runtime response shape |
 
 Structured content is omitted for error responses, non-JSON responses and empty bodies; the text content is always
 kept as a fallback for clients without MCP Apps support.
@@ -735,7 +788,7 @@ kept as a fallback for clients without MCP Apps support.
 | `infobip.openapi.mcp.api-base-url`                                                 | Base URL for API endpoints. Supports three formats: **String URL** (e.g., `https://api.example.com`) - use the provided URL directly; **Integer** (e.g., `0`, `1`) - use the i-th server from OpenAPI servers array (0-indexed); **Empty/not provided** - use the first server from OpenAPI servers array.                                                                                                 | First server from OpenAPI spec |
 | `infobip.openapi.mcp.connect-timeout`                                              | Connection timeout for HTTP requests to the downstream API. The default is set to 5 seconds.                                                                                                                                                                                                                                                                                                               | 5 seconds                      |
 | `infobip.openapi.mcp.read-timeout`                                                 | Read timeout for HTTP requests to the downstream API. The default is set to 5 seconds.                                                                                                                                                                                                                                                                                                                     | 5 seconds                      |
-| `infobip.openapi.mcp.progress-notifications-enabled`                               | Whether progress notifications are enabled. When enabled, the server sends periodic progress notifications to MCP clients while HTTP API calls are in progress. Only works for stateful MCP servers when the MCP client sends `_meta.progressToken` in the tool call.                                                                                                                                     | `true`                         |
+| `infobip.openapi.mcp.progress-notifications-enabled`                               | Whether progress notifications are enabled. When enabled, the server sends periodic progress notifications to MCP clients while HTTP API calls are in progress. Only works for stateful MCP servers when the MCP client sends `_meta.progressToken` in the tool call.                                                                                                                                      | `true`                         |
 | `infobip.openapi.mcp.progress-notifications-interval`                              | Interval at which notifications/progress messages will be sent to MCP clients that request progress notifications. Progress is reported while HTTP API call is ongoing. This mechanism can be used to prevent MCP client timeouts for tools backed by APIs with high response latency. This value should be less than readTimeout, otherwise no notification will be sent. The default is set to 1 second. | 1 second                       |
 | `infobip.openapi.mcp.user-agent`                                                   | User agent string for HTTP requests to the downstream API. If not specified, no User-Agent header will be set.                                                                                                                                                                                                                                                                                             | `openapi-mcp`                  |
 | `infobip.openapi.mcp.filters.[filter-name]`                                        | Filters to apply to the OpenAPI specification. This can be used to include or exclude specific operations or tags. The keys are the filter names, and the values are booleans indicating whether to include (true) or exclude (false). By default, all filters are enabled.                                                                                                                                | `* -> true`                    | 
@@ -751,12 +804,12 @@ kept as a fallback for clients without MCP Apps support.
 | `infobip.openapi.mcp.tools.annotations.<tool-name>.destructive-hint`               | Override `destructiveHint` annotation for a specific tool.                                                                                                                                                                                                                                                                                                                                                 | Inferred from HTTP method      |
 | `infobip.openapi.mcp.tools.annotations.<tool-name>.idempotent-hint`                | Override `idempotentHint` annotation for a specific tool.                                                                                                                                                                                                                                                                                                                                                  | Inferred from HTTP method      |
 | `infobip.openapi.mcp.tools.annotations.<tool-name>.open-world-hint`                | Override `openWorldHint` annotation for a specific tool.                                                                                                                                                                                                                                                                                                                                                   | `true`                         |
-| `infobip.openapi.mcp.resources.uri-scheme`                                        | The URI scheme used when building `uri`/`uriTemplate` values for OpenAPI operations marked with `x-mcp-resource: true`.                                                                                                                                                                                                                                                                                     | `api`                          |
+| `infobip.openapi.mcp.resources.uri-scheme`                                         | The URI scheme used when building `uri`/`uriTemplate` values for OpenAPI operations marked with `x-mcp-resource: true`.                                                                                                                                                                                                                                                                                    | `api`                          |
 | `infobip.openapi.mcp.live-reload.enabled`                                          | Whether tool reload is enabled. When enabled, the framework periodically fetches the OpenAPI specification and updates registered MCP tools if changes are detected. Requires `@EnableScheduling` on your application.                                                                                                                                                                                     | `false`                        |
 | `infobip.openapi.mcp.live-reload.cron-expression`                                  | Cron expression for scheduling OpenAPI specification reload attempts. Uses Spring's cron format (6 fields: second, minute, hour, day-of-month, month, day-of-week). Requires `@EnableScheduling` on your application.                                                                                                                                                                                      | `0 */10 * * * *`               |
 | `infobip.openapi.mcp.live-reload.max-retries`                                      | Maximum number of reload attempts per scheduled execution. The loop terminates early on the first successful reload. Retries only occur on failure, using exponential backoff.                                                                                                                                                                                                                             | `3`                            |
 | `infobip.openapi.mcp.security.auth.enabled`                                        | Enable API authentication. Default is false.                                                                                                                                                                                                                                                                                                                                                               | `false`                        | 
-| `infobip.openapi.mcp.security.auth.auth-url`                                       | The API endpoint URL to validate credentials against.                                                                                                                                                                                                                                                                                                                                                      | `-`                            |
+| `infobip.openapi.mcp.security.auth.auth-url`                                       | The API endpoint URL to validate credentials against. Required unless JWT verification is enabled, in which case it is not used.                                                                                                                                                                                                                                                                           | `-`                            |
 | `infobip.openapi.mcp.security.auth.connect-timeout`                                | Connection timeout for the validation API call. Default is 5 seconds.                                                                                                                                                                                                                                                                                                                                      | 5 seconds                      |
 | `infobip.openapi.mcp.security.auth.read-timeout`                                   | Read timeout for the validation API call. Default is 5 seconds.                                                                                                                                                                                                                                                                                                                                            | 5 seconds                      |
 | `infobip.openapi.mcp.security.auth.override-external-response`                     | Whether to override the external response with the internal one. This is useful for cases where you want to control the response format or content returned to the client. If set to true, the response will be overridden by the model provided by `com.infobip.openapi.mcp.error.ErrorModelProvider`. Default is false.                                                                                  | `false`                        |
@@ -770,6 +823,10 @@ kept as a fallback for clients without MCP Apps support.
 | `infobip.openapi.mcp.security.auth.oauth.scope-discovery.scope-extensions`         | Scope extensions to read scopes from. Default is an empty string.                                                                                                                                                                                                                                                                                                                                          | `-`                            |
 | `infobip.openapi.mcp.security.auth.oauth.scope-discovery.mandatory-scopes`         | Mandatory scopes that must be present. Scopes should be comma-separated. Default is an empty string.                                                                                                                                                                                                                                                                                                       | `-`                            |
 | `infobip.openapi.mcp.security.auth.oauth.scope-discovery.calculate-minimal-scopes` | Algorithm for calculating the minimal set of scopes that can access all API endpoints. Two values are supported: NONE, which skips calculation and requests all discovered scopes, and GREEDY which uses a greedy algorithm to find a smaller set of scopes that sill covers all operations. Default is NONE.                                                                                              | `NONE`                         |
+| `infobip.openapi.mcp.security.auth.oauth.jwt-verification.enabled`                 | Verify JWT access tokens in the framework itself (signature, expiry, issuer and audience), using keys discovered from the OpenID Connect configuration of the authorization server, instead of calling `auth-url`. Requires OAuth to be enabled. Default is false.                                                                                                                                         | `false`                        |
+| `infobip.openapi.mcp.security.auth.oauth.jwt-verification.audience`                | Accepted values of the `aud` claim; a token is accepted when it contains at least one of them. Required when JWT verification is enabled.                                                                                                                                                                                                                                                                  | `-`                            |
+| `infobip.openapi.mcp.security.auth.oauth.jwt-verification.clock-skew`              | Allowed clock skew when checking the `exp` and `nbf` claims. Must be a whole number of seconds. Default is 60 seconds.                                                                                                                                                                                                                                                                                     | 60 seconds                     |
+| `infobip.openapi.mcp.security.auth.oauth.jwt-verification.scope-check-enabled`     | Whether a verified token must carry all the scopes discovered from the API in its `scope` claim. Disabling it only skips this check; scope discovery and the scopes advertised to MCP clients are not affected. Default is true.                                                                                                                                                                           | `true`                         |
 
 ## Architecture
 
@@ -846,3 +903,5 @@ This project is licensed under the [MIT License](LICENSE).
 [23]: https://modelcontextprotocol.io/extensions/client-matrix "MCP Apps client support matrix"
 
 [24]: https://github.com/modelcontextprotocol/java-sdk/issues/999 "MCP Java SDK issue #999 — extension capability support"
+
+[25]: https://openid.net/specs/openid-connect-discovery-1_0.html "OpenID Connect Discovery 1.0"

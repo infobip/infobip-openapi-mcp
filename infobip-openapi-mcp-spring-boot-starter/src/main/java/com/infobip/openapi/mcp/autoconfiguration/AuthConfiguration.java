@@ -5,6 +5,7 @@ import static com.infobip.openapi.mcp.autoconfiguration.Qualifiers.AUTHORIZATION
 import com.infobip.openapi.mcp.McpRequestContextFactory;
 import com.infobip.openapi.mcp.auth.AuthProperties;
 import com.infobip.openapi.mcp.auth.CredentialProvider;
+import com.infobip.openapi.mcp.auth.jwt.JwtVerifier;
 import com.infobip.openapi.mcp.auth.scope.JwtScopeService;
 import com.infobip.openapi.mcp.auth.scope.WwwAuthenticateProvider;
 import com.infobip.openapi.mcp.auth.web.InitialAuthenticationFilter;
@@ -60,7 +61,12 @@ class AuthConfiguration {
             McpRequestContextFactory contextFactory,
             Optional<WwwAuthenticateProvider> wwwAuthenticateProvider,
             Optional<JwtScopeService> jwtScopeService,
-            CredentialProvider credentialProvider) {
+            CredentialProvider credentialProvider,
+            Optional<JwtVerifier> jwtVerifier) {
+        var localVerification = jwtVerifier.filter(verifier -> isJwtVerificationEnabled(authProperties));
+        var scopeCheck = isScopeCheckSkipped(localVerification, authProperties)
+                ? Optional.<JwtScopeService>empty()
+                : jwtScopeService;
         var filter = new InitialAuthenticationFilter(
                 restClient,
                 authProperties,
@@ -68,13 +74,28 @@ class AuthConfiguration {
                 enricherChain,
                 contextFactory,
                 wwwAuthenticateProvider,
-                jwtScopeService,
-                credentialProvider);
+                scopeCheck,
+                credentialProvider,
+                localVerification);
 
         var registration = new FilterRegistrationBean<>(filter);
         registration.setUrlPatterns(
                 provideUrlPatterns(mcpServerProperties, mcpServerSseProperties, mcpServerStreamableHttpProperties));
         return registration;
+    }
+
+    /**
+     * Skipping the check only means that the filter gets no scope service. Scope discovery, and the scopes that are
+     * advertised to MCP clients, do not depend on it.
+     */
+    private static boolean isScopeCheckSkipped(Optional<JwtVerifier> localVerification, AuthProperties authProperties) {
+        return localVerification.isPresent()
+                && !authProperties.oauth().jwtVerification().scopeCheckEnabled();
+    }
+
+    private static boolean isJwtVerificationEnabled(AuthProperties authProperties) {
+        return authProperties.oauth() != null
+                && authProperties.oauth().jwtVerification().enabled();
     }
 
     private Collection<String> provideUrlPatterns(

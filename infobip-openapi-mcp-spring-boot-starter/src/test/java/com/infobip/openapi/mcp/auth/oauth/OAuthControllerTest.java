@@ -11,8 +11,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.context.ActiveProfiles;
@@ -42,44 +40,6 @@ public class OAuthControllerTest extends OAuthTestBase {
         // Then
         then(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
         then(response.getHeaders().getContentType().toString()).isEqualTo("application/json;charset=UTF-8");
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"})
-    void shouldApplyOnlyXFFEnricherToWellKnownEndpoint(String givenWellKnownEndpoint) {
-        // Given
-        var givenXForwardedFor = "www.example.com";
-        var givenXForwardedHost = "forwarded.example.com";
-        var givenResponseBody = """
-                {
-                  "issuer": "https://auth-server.example.com",
-                  "authorization_endpoint": "https://auth-server.example.com/auth",
-                  "token_endpoint": "https://auth-server.example.com/token"
-                }
-                """;
-
-        getStaticWireMockServer()
-                .stubFor(get(urlEqualTo(givenWellKnownEndpoint))
-                        .withHeader("X-Forwarded-For", equalTo(givenXForwardedFor + ", 127.0.0.1"))
-                        .willReturn(aResponse().withStatus(200).withBody(givenResponseBody)));
-
-        // When
-        var headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", givenXForwardedFor);
-        headers.set("X-Forwarded-Host", givenXForwardedHost);
-        var requestEntity = new HttpEntity<>(headers);
-        var response = restTemplate.exchange(
-                "http://localhost:" + port + givenWellKnownEndpoint, HttpMethod.GET, requestEntity, String.class);
-
-        // Then
-        then(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        then(response.getHeaders().getContentType().toString()).isEqualTo("application/json;charset=UTF-8");
-        System.out.println(response.getHeaders().get("X-Forwarded-For"));
-
-        getStaticWireMockServer()
-                .verify(getRequestedFor(urlEqualTo(givenWellKnownEndpoint))
-                        .withHeader("X-Forwarded-For", equalTo(givenXForwardedFor + ", 127.0.0.1"))
-                        .withoutHeader("X-Forwarded-Host"));
     }
 
     @ParameterizedTest

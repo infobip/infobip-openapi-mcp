@@ -1,14 +1,14 @@
 package com.infobip.openapi.mcp.autoconfiguration;
 
-import static com.infobip.openapi.mcp.autoconfiguration.Qualifiers.OAUTH_REST_CLIENT_QUALIFIER;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.infobip.openapi.mcp.McpRequestContextFactory;
 import com.infobip.openapi.mcp.auth.OAuthProperties;
+import com.infobip.openapi.mcp.auth.oauth.AuthorizationServerMetadata;
+import com.infobip.openapi.mcp.auth.oauth.OAuthServerClient;
+import com.infobip.openapi.mcp.auth.oauth.OAuthServerException;
 import com.infobip.openapi.mcp.auth.scope.ScopeDiscoveryService;
-import com.infobip.openapi.mcp.enricher.XForwardedForEnricher;
 import com.infobip.openapi.mcp.error.ErrorModelWriter;
 import com.infobip.openapi.mcp.util.XForwardedHostCalculator;
 import jakarta.servlet.http.HttpServletRequest;
@@ -20,7 +20,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerStdioDisabledCondition;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.http.HttpStatus;
@@ -28,9 +27,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
-import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -42,19 +38,19 @@ public class OAuthController {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(OAuthController.class);
 
-    private final RestClient restClient;
+    private final OAuthServerClient oAuthServerClient;
     private final OAuthProperties oAuthProperties;
     private final ObjectMapper objectMapper;
     private final ErrorModelWriter errorModelWriter;
     private final Optional<ScopeDiscoveryService> scopeDiscoveryServiceOptional;
-    private final XForwardedForEnricher xForwardedForEnricher;
-    private final McpRequestContextFactory contextFactory;
     private final XForwardedHostCalculator xForwardedHostCalculator;
     private final McpServerProperties mcpServerProperties;
 
-    public static final String OAUTH_AUTHORIZATION_SERVER_WELL_KNOWN_PATH = "/.well-known/oauth-authorization-server";
-    public static final String OPENID_CONFIGURATION_WELL_KNOWN_PATH = "/.well-known/openid-configuration";
-    public static final String OAUTH_PROTECTED_RESOURCE_WELL_KNOWN_PATH = "/.well-known/oauth-protected-resource";
+    public static final String OAUTH_AUTHORIZATION_SERVER_WELL_KNOWN_PATH =
+            OAuthProperties.OAUTH_AUTHORIZATION_SERVER_WELL_KNOWN_PATH;
+    public static final String OPENID_CONFIGURATION_WELL_KNOWN_PATH =
+            OAuthProperties.OPENID_CONFIGURATION_WELL_KNOWN_PATH;
+    public static final String OAUTH_PROTECTED_RESOURCE_WELL_KNOWN_PATH = OAuthProperties.WELL_KNOWN_PATH;
 
     /**
      * @see <a href="https://www.rfc-editor.org/rfc/rfc9728.txt">RFC 9728</a>
@@ -72,34 +68,30 @@ public class OAuthController {
     }
 
     public OAuthController(
-            @Qualifier(OAUTH_REST_CLIENT_QUALIFIER) RestClient restClient,
+            OAuthServerClient oAuthServerClient,
             OAuthProperties oAuthProperties,
             ObjectMapper objectMapper,
             ErrorModelWriter errorModelWriter,
             Optional<ScopeDiscoveryService> scopeDiscoveryServiceOptional,
-            XForwardedForEnricher xForwardedForEnricher,
-            McpRequestContextFactory contextFactory,
             XForwardedHostCalculator xForwardedHostCalculator,
             McpServerProperties mcpServerProperties) {
-        this.restClient = restClient;
+        this.oAuthServerClient = oAuthServerClient;
         this.oAuthProperties = oAuthProperties;
         this.objectMapper = objectMapper;
         this.errorModelWriter = errorModelWriter;
         this.scopeDiscoveryServiceOptional = scopeDiscoveryServiceOptional;
-        this.xForwardedForEnricher = xForwardedForEnricher;
-        this.contextFactory = contextFactory;
         this.xForwardedHostCalculator = xForwardedHostCalculator;
         this.mcpServerProperties = mcpServerProperties;
     }
 
     @GetMapping(path = OAUTH_AUTHORIZATION_SERVER_WELL_KNOWN_PATH)
-    public ResponseEntity<String> getOauthAuthorizationServer(HttpServletRequest request) {
-        return proxy(OAUTH_AUTHORIZATION_SERVER_WELL_KNOWN_PATH, request);
+    public ResponseEntity<String> getOauthAuthorizationServer() {
+        return respond(OAuthServerClient::getOauthAuthorizationServer, OAUTH_AUTHORIZATION_SERVER_WELL_KNOWN_PATH);
     }
 
     @GetMapping(path = OPENID_CONFIGURATION_WELL_KNOWN_PATH)
-    public ResponseEntity<String> getOpenidConfiguration(HttpServletRequest request) {
-        return proxy(OPENID_CONFIGURATION_WELL_KNOWN_PATH, request);
+    public ResponseEntity<String> getOpenidConfiguration() {
+        return respond(OAuthServerClient::getOpenIdConfiguration, OPENID_CONFIGURATION_WELL_KNOWN_PATH);
     }
 
     @GetMapping(path = OAUTH_PROTECTED_RESOURCE_WELL_KNOWN_PATH, produces = "application/json;charset=UTF-8")
@@ -114,15 +106,16 @@ public class OAuthController {
                         .orElse(null));
     }
 
-    private ResponseEntity<String> proxy(String path, HttpServletRequest request) {
-        var responseContentType = new MediaType(APPLICATION_JSON.getType(), APPLICATION_JSON.getSubtype(), UTF_8);
-        var context = contextFactory.forServletFilter(request);
-        var spec = restClient.get().uri(getWellKnownUri(path));
+    @FunctionalInterface
+    private interface MetadataSource {
+        AuthorizationServerMetadata get(OAuthServerClient client) throws OAuthServerException;
+    }
 
-        spec = xForwardedForEnricher.enrich(spec, context);
+    private ResponseEntity<String> respond(MetadataSource source, String path) {
+        var responseContentType = new MediaType(APPLICATION_JSON.getType(), APPLICATION_JSON.getSubtype(), UTF_8);
 
         try {
-            var jsonResponse = spec.retrieve().body(String.class);
+            var jsonResponse = source.get(oAuthServerClient).json();
 
             if (scopeDiscoveryServiceOptional.isEmpty()) {
                 return ResponseEntity.ok().contentType(responseContentType).body(jsonResponse);
@@ -133,19 +126,12 @@ public class OAuthController {
             var json = (ObjectNode) objectMapper.readTree(jsonResponse);
             json.putPOJO("scopes_supported", discoveredScopes);
             return ResponseEntity.ok().contentType(responseContentType).body(json.toString());
-        } catch (JacksonException | RestClientException e) {
-            LOGGER.error("Error proxying well-known endpoint: {}", path, e);
+        } catch (JacksonException | OAuthServerException e) {
+            LOGGER.error("Error serving well-known endpoint: {}", path, e);
             var errorResponse = errorModelWriter.writeErrorModelAsJson(HttpStatus.INTERNAL_SERVER_ERROR);
             return ResponseEntity.internalServerError()
                     .contentType(responseContentType)
                     .body(errorResponse);
         }
-    }
-
-    private URI getWellKnownUri(String path) {
-        return UriComponentsBuilder.fromUri(oAuthProperties.url())
-                .path(path)
-                .build()
-                .toUri();
     }
 }

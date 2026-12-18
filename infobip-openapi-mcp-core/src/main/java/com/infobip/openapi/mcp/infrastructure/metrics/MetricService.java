@@ -49,4 +49,21 @@ public interface MetricService {
     void recordLiveReloadExecution(String status);
 
     LiveReloadTimer startLiveReloadTimer();
+
+    /**
+     * Records the outcome of a local JWT verification.
+     *
+     * @param outcome one of {@code valid}, {@code invalid} or {@code unavailable}
+     * @param reason  bounded reason of a rejection, or {@code none} when there is none
+     */
+    default void recordJwtVerification(String outcome, String reason) {}
+
+    /**
+     * Records the outcome of checking that a token carries all the scopes that the API requires.
+     *
+     * @param outcome either {@code sufficient} or {@code insufficient}
+     * @param reason  {@code NO_SCOPES} when the token carried no scopes at all, {@code MISSING_SCOPES} when it carried
+     *                some but not all required ones, or {@code none} when the check passed
+     */
+    default void recordScopeCheck(String outcome, String reason) {}
 }

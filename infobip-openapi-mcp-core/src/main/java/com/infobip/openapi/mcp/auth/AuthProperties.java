@@ -1,7 +1,7 @@
 package com.infobip.openapi.mcp.auth;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.AssertTrue;
 import java.net.URI;
 import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -12,7 +12,8 @@ import org.springframework.validation.annotation.Validated;
  * Authentication configuration properties for OpenAPI MCP Server.
  *
  * @param enabled                  Enable API authentication. Default is false.
- * @param authUrl                  The API endpoint URL to validate credentials against.
+ * @param authUrl                  The API endpoint URL to validate credentials against. Required unless local JWT
+ *                                 verification is enabled, in which case it is not used.
  * @param connectTimeout           Connection timeout for the validation API call. Default is 5 seconds.
  * @param readTimeout              Read timeout for the validation API call. Default is 5 seconds.
  * @param overrideExternalResponse Whether to override the external response with the internal one.
@@ -25,7 +26,7 @@ import org.springframework.validation.annotation.Validated;
 @ConfigurationProperties(prefix = AuthProperties.PREFIX)
 public record AuthProperties(
         boolean enabled,
-        @NotNull URI authUrl,
+        URI authUrl,
         Duration connectTimeout,
         Duration readTimeout,
         boolean overrideExternalResponse,
@@ -43,5 +44,19 @@ public record AuthProperties(
         if (readTimeout == null) {
             readTimeout = Duration.ofSeconds(5);
         }
+    }
+
+    @AssertTrue(message = "auth-url must be configured unless JWT verification is enabled")
+    public boolean isAuthUrlConfigured() {
+        return authUrl != null || isJwtVerificationEnabled();
+    }
+
+    @AssertTrue(message = "JWT verification requires OAuth to be enabled")
+    public boolean isJwtVerificationConsistentWithOAuth() {
+        return !isJwtVerificationEnabled() || oauth.enabled();
+    }
+
+    private boolean isJwtVerificationEnabled() {
+        return oauth != null && oauth.jwtVerification().enabled();
     }
 }

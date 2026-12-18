@@ -3,6 +3,7 @@ package com.infobip.openapi.mcp.autoconfiguration;
 import static com.infobip.openapi.mcp.autoconfiguration.Qualifiers.OAUTH_REST_CLIENT_QUALIFIER;
 
 import com.infobip.openapi.mcp.auth.OAuthProperties;
+import com.infobip.openapi.mcp.auth.oauth.OAuthServerClient;
 import com.infobip.openapi.mcp.auth.scope.ScopeDiscoveryService;
 import com.infobip.openapi.mcp.auth.scope.WwwAuthenticateProvider;
 import com.infobip.openapi.mcp.config.ApiBaseUrlProvider;
@@ -32,6 +33,13 @@ class OAuthConfiguration {
         var factory = HttpRequestFactories.create(oAuthProperties.connectTimeout(), oAuthProperties.readTimeout());
 
         return RestClient.builder().requestFactory(factory).build();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public OAuthServerClient oAuthServerClient(
+            @Qualifier(OAUTH_REST_CLIENT_QUALIFIER) RestClient restClient, OAuthProperties oAuthProperties) {
+        return new OAuthServerClient(restClient, oAuthProperties);
     }
 
     @Bean
