@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties.ServerProtocol;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
+import org.springframework.beans.factory.BeanCreationNotAllowedException;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 
 /** Partial authentication on the legacy SSE protocol must fail startup; on streamable the filter registers. */
@@ -25,7 +26,7 @@ class PartialAuthenticationProtocolGuardTest {
         var serverProperties = new McpServerProperties();
         serverProperties.setProtocol(ServerProtocol.SSE);
 
-        assertThatExceptionOfType(IllegalStateException.class)
+        assertThatExceptionOfType(BeanCreationNotAllowedException.class)
                 .isThrownBy(() -> registerDeliveryFilter(serverProperties))
                 .withMessageContaining("infobip.openapi.mcp.security.auth.partial")
                 .withMessageContaining("STREAMABLE or STATELESS");

@@ -22,6 +22,7 @@ import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServ
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties.ServerProtocol;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerSseProperties;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
+import org.springframework.beans.factory.BeanCreationNotAllowedException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -98,16 +99,16 @@ class AuthConfiguration {
                 Optional<McpServerSseProperties> mcpServerSseProperties,
                 Optional<McpServerStreamableHttpProperties> mcpServerStreamableHttpProperties,
                 Optional<ChallengePlaneResolver> challengePlaneResolver) {
-            var registration = new FilterRegistrationBean<>(new PartialAuthChallengeFilter(
-                    authProperties.planeOrDefault(), challengePlaneResolver, errorModelWriter, new ObjectMapper()));
-
             if (mcpServerProperties.getProtocol() == ServerProtocol.SSE) {
-                throw new IllegalStateException(
+                throw new BeanCreationNotAllowedException(
+                        PartialAuthChallengeFilter.class.getName(),
                         "Partial authentication (infobip.openapi.mcp.security.auth.partial) requires the"
                                 + " STREAMABLE or STATELESS protocol; on the SSE protocol tool results travel on"
                                 + " the long-lived GET stream, where an HTTP authentication challenge cannot be produced.");
             }
 
+            var registration = new FilterRegistrationBean<>(new PartialAuthChallengeFilter(
+                    authProperties.planeOrDefault(), challengePlaneResolver, errorModelWriter, new ObjectMapper()));
             registration.setUrlPatterns(
                     provideUrlPatterns(mcpServerProperties, mcpServerSseProperties, mcpServerStreamableHttpProperties));
             return registration;
