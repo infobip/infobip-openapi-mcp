@@ -64,6 +64,9 @@ class AuthConfiguration {
             CredentialProvider credentialProvider,
             Optional<JwtVerifier> jwtVerifier) {
         var localVerification = jwtVerifier.filter(verifier -> isJwtVerificationEnabled(authProperties));
+        var scopeCheck = isScopeCheckSkipped(localVerification, authProperties)
+                ? Optional.<JwtScopeService>empty()
+                : jwtScopeService;
         var filter = new InitialAuthenticationFilter(
                 restClient,
                 authProperties,
@@ -71,7 +74,7 @@ class AuthConfiguration {
                 enricherChain,
                 contextFactory,
                 wwwAuthenticateProvider,
-                jwtScopeService,
+                scopeCheck,
                 credentialProvider,
                 localVerification);
 
@@ -79,6 +82,15 @@ class AuthConfiguration {
         registration.setUrlPatterns(
                 provideUrlPatterns(mcpServerProperties, mcpServerSseProperties, mcpServerStreamableHttpProperties));
         return registration;
+    }
+
+    /**
+     * Skipping the check only means that the filter gets no scope service. Scope discovery, and the scopes that are
+     * advertised to MCP clients, do not depend on it.
+     */
+    private static boolean isScopeCheckSkipped(Optional<JwtVerifier> localVerification, AuthProperties authProperties) {
+        return localVerification.isPresent()
+                && !authProperties.oauth().jwtVerification().scopeCheckEnabled();
     }
 
     private static boolean isJwtVerificationEnabled(AuthProperties authProperties) {

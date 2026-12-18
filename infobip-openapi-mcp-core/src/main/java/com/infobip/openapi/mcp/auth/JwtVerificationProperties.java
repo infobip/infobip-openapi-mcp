@@ -17,10 +17,14 @@ import org.springframework.validation.annotation.Validated;
  *                  them. Required when verification is enabled.
  * @param clockSkew Allowed clock skew when checking the {@code exp} and {@code nbf} claims. Must be a whole number of seconds.
  *                  Default is 60 seconds.
+ * @param scopeCheckEnabled Whether a verified token must carry all the scopes discovered from the API in its
+ *                  {@code scope} claim. Turning it off only skips this check: scope discovery, and the scopes
+ *                  advertised to MCP clients, are not affected. Default is true.
  */
 @Validated
 @ConfigurationProperties(prefix = JwtVerificationProperties.PREFIX)
-public record JwtVerificationProperties(boolean enabled, List<String> audience, Duration clockSkew) {
+public record JwtVerificationProperties(
+        boolean enabled, List<String> audience, Duration clockSkew, Boolean scopeCheckEnabled) {
 
     public static final String PREFIX = OAuthProperties.PREFIX + ".jwt-verification";
 
@@ -33,6 +37,9 @@ public record JwtVerificationProperties(boolean enabled, List<String> audience, 
         audience = audience == null ? List.of() : List.copyOf(audience);
         if (clockSkew == null) {
             clockSkew = DEFAULT_CLOCK_SKEW;
+        }
+        if (scopeCheckEnabled == null) {
+            scopeCheckEnabled = true;
         }
     }
 

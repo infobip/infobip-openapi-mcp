@@ -106,7 +106,8 @@ class AuthPropertiesValidationTest {
     void shouldRejectClockSkewThatIsNotAWholeNumberOfSeconds(String givenClockSkew) {
         // Given
         var givenProperties = authProperties(
-                null, oauth(true, new JwtVerificationProperties(true, List.of("aud"), Duration.parse(givenClockSkew))));
+                null,
+                oauth(true, new JwtVerificationProperties(true, List.of("aud"), Duration.parse(givenClockSkew), null)));
 
         // When
         var actual = validator.validate(givenProperties);
@@ -121,7 +122,7 @@ class AuthPropertiesValidationTest {
     void shouldRejectNegativeClockSkew() {
         // Given
         var givenProperties = authProperties(
-                null, oauth(true, new JwtVerificationProperties(true, List.of("aud"), Duration.ofSeconds(-1))));
+                null, oauth(true, new JwtVerificationProperties(true, List.of("aud"), Duration.ofSeconds(-1), null)));
 
         // When
         var actual = validator.validate(givenProperties);
@@ -135,7 +136,8 @@ class AuthPropertiesValidationTest {
     void shouldAcceptClockSkewThatIsAWholeNumberOfSeconds(String givenClockSkew) {
         // Given
         var givenProperties = authProperties(
-                null, oauth(true, new JwtVerificationProperties(true, List.of("aud"), Duration.parse(givenClockSkew))));
+                null,
+                oauth(true, new JwtVerificationProperties(true, List.of("aud"), Duration.parse(givenClockSkew), null)));
 
         // When
         var actual = validator.validate(givenProperties);
@@ -163,6 +165,6 @@ class AuthPropertiesValidationTest {
     }
 
     private static JwtVerificationProperties jwtVerification(boolean enabled, List<String> audience) {
-        return new JwtVerificationProperties(enabled, audience, null);
+        return new JwtVerificationProperties(enabled, audience, null, null);
     }
 }

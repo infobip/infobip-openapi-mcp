@@ -47,7 +47,7 @@ public record OAuthProperties(
             readTimeout = DEFAULT_TIMEOUT;
         }
         if (jwtVerification == null) {
-            jwtVerification = new JwtVerificationProperties(false, null, null);
+            jwtVerification = new JwtVerificationProperties(false, null, null, null);
         }
     }
 

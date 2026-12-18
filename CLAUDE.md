@@ -180,7 +180,9 @@ the configuration registers three beans: `AuthorizationServerMetadata` (qualifie
 outages; keys are downloaded through `OAuthServerClient.get(URI)`) and the `JwtVerifier` (default `NimbusJwtVerifier`,
 built from the issuer and the key source). The qualifiers are bean names, so an application can replace the metadata or
 key source by declaring a bean with that name. `JwtScopeService` is registered here too, and only here, because
-registering it globally would make opaque tokens fail the scope check. `AuthConfiguration` hands the verifier to the
+registering it globally would make opaque tokens fail the scope check. The check can be switched off with
+`jwt-verification.scope-check-enabled: false`; `AuthConfiguration` then gives the filter no scope service (even an
+application-defined one), while scope discovery and the advertised scopes are untouched. `AuthConfiguration` hands the verifier to the
 filter only when the property is enabled. The verifier accepts only `Bearer` RSA/EC-signed JWTs and delegates the claim
 checks (`iss`, `aud`, required `exp`, `nbf` when present, clock skew) to Nimbus's `DefaultJWTClaimsVerifier`. Rejections
 are classified into a small `JwtVerificationResult.Invalid.Reason` enum purely from Nimbus exception types (never by

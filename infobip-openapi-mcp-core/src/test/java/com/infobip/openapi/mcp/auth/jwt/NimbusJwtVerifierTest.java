@@ -318,7 +318,7 @@ class NimbusJwtVerifierTest {
         return new NimbusJwtVerifier(
                 ISSUER,
                 jwkSource,
-                new JwtVerificationProperties(true, audience, Duration.ofSeconds(60)),
+                new JwtVerificationProperties(true, audience, Duration.ofSeconds(60), null),
                 metricService,
                 new MutableClock(NOW));
     }
