@@ -109,11 +109,23 @@ class OpenApiMcpConfiguration {
     }
 
     @Bean
+    @SuppressWarnings("removal") // Spring AI deprecated SSE for removal; supported until Spring AI removes it
     public XForwardedHostCalculator xForwardedHostCalculator(
             Optional<McpServerStreamableHttpProperties> streamableProps,
             Optional<McpServerSseProperties> sseProps,
             Optional<McpServerModernProperties> modernProps) {
         return new XForwardedHostCalculator(streamableProps, sseProps, modernProps);
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = McpServerProperties.CONFIG_PREFIX, name = "protocol", havingValue = "SSE")
+    @ConditionalOnProperty(
+            prefix = McpServerProperties.CONFIG_PREFIX,
+            name = "stdio",
+            havingValue = "false",
+            matchIfMissing = true)
+    SseProtocolDeprecationWarning sseProtocolDeprecationWarning() {
+        return new SseProtocolDeprecationWarning();
     }
 
     @Bean

@@ -33,6 +33,7 @@ import org.springframework.web.client.RestClient;
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @EnableConfigurationProperties(AuthProperties.class)
 @Conditional({AuthEnabledCondition.class, McpServerStdioDisabledCondition.class})
+@SuppressWarnings("removal") // Spring AI deprecated SSE for removal; supported until Spring AI removes it
 class AuthConfiguration {
 
     @Bean

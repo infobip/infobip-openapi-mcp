@@ -13,6 +13,9 @@ import org.springframework.http.server.ServletServerHttpRequest;
 import org.springframework.web.util.ForwardedHeaderUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 
+// Spring AI deprecated the SSE transport properties for removal; the SSE protocol is supported, deprecated, until
+// Spring AI removes it, and so is the SSE parameter of the constructors below.
+@SuppressWarnings("removal")
 public class XForwardedHostCalculator {
 
     private final @Nullable McpServerStreamableHttpProperties streamableProps;

@@ -10,15 +10,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Support for the MCP `2026-07-28` protocol revision, which makes MCP stateless: there is no `initialize`
-  handshake, and every request carries its protocol version and client information. Set
-  `spring.ai.mcp.server.protocol=MODERN` to serve the tools, prompts and resources of the OpenAPI specification over
-  it, over HTTP or stdio, configured with Spring AI's `spring.ai.mcp.server.modern.*` properties. `ToolCallFilter`,
-  `PromptCallFilter`, `ResourceCallFilter` and `ApiRequestEnricher` implementations, authentication, OAuth discovery,
-  live reload and MCP Apps work the same as on the other protocols. The server name, version and instructions derived
-  from the OpenAPI specification are reported by `server/discover`. Progress notifications are sent on the response
-  stream of a tool call whose request carries a progress token. Filters and enrichers can read the client information
-  and protocol version of such requests from `McpRequestContext`. A `MODERN` server answers only clients that speak
-  the `2026-07-28` revision.
+  handshake, and every request carries its protocol version and client information.
+  - Servers using the `STREAMABLE` or `STATELESS` protocol now serve both protocol eras on the same endpoint, so
+    clients that switch to the `2026-07-28` revision when a server supports it, such as Claude Code, use it, while
+    clients that start with an `initialize` handshake keep working unchanged. Each request is routed by its
+    `MCP-Protocol-Version` header: a request that names `2026-07-28` or a later revision is served over that revision,
+    every other request is served as before. When a `2026-07-28` request names a revision the server does not support,
+    the error lists both the `2026-07-28` revision and the earlier revisions, so clients can fall back to the
+    `initialize` handshake. This is enabled by default and can be turned off with
+    `infobip.openapi.mcp.modern-protocol.enabled: false`. The `SSE` protocol and the stdio transport keep serving only
+    the earlier revisions.
+  - Setting `spring.ai.mcp.server.protocol=MODERN` serves only the `2026-07-28` revision, over HTTP or stdio. A
+    `MODERN` server answers only clients that speak that revision.
+  - `ToolCallFilter`, `PromptCallFilter`, `ResourceCallFilter` and `ApiRequestEnricher` implementations,
+    authentication, OAuth discovery, live reload and MCP Apps work the same in both eras. The server name, version and
+    instructions derived from the OpenAPI specification are reported by `server/discover`. Progress notifications are
+    sent on the response stream of a tool call whose request carries a progress token. Filters and enrichers can read
+    the client information and protocol version of `2026-07-28` requests from `McpRequestContext`. Settings of the
+    `2026-07-28` revision, such as caching and keep-alive, are configured with Spring AI's
+    `spring.ai.mcp.server.modern.*` properties.
 
 ### Fixed
 
@@ -27,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Previously the request failed with HTTP 500, so MCP clients could not start the OAuth login flow.
 
 ### Changed
+
+- The `SSE` server protocol (`spring.ai.mcp.server.protocol=SSE`) is deprecated, following the MCP specification and
+  Spring AI, which deprecated it for removal. It keeps working as before, and the framework logs a warning at startup
+  when it is used. Support will be removed when Spring AI removes it. Migrate to the `STREAMABLE` or `STATELESS`
+  protocol, which also serve clients of the MCP `2026-07-28` revision.
 
 - Upgraded to **Spring AI 2.1.0**, which brings **MCP Java SDK 2.2.0**, and to **Spring Boot 4.2.0** (Spring
   Framework 7.1, Reactor 2026.0.0). Servers on the SSE, Streamable HTTP, Stateless HTTP and stdio transports keep

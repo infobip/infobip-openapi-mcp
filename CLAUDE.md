@@ -156,6 +156,29 @@ info and instructions. The modern server's settings (`mcp-endpoint`, caching, ke
 `spring.ai.mcp.server.modern.*` properties; the auth filter URL patterns and `XForwardedHostCalculator` use its
 `mcp-endpoint`.
 
+**Dual-era serving (default for `STREAMABLE`/`STATELESS`):** `DualEraConfiguration` (gated by
+`DualEraProtocolCondition`; off with `infobip.openapi.mcp.modern-protocol.enabled=false`, bound by
+`ModernProtocolProperties`) builds its own 2026-07-28 `McpServer`, because Spring AI only builds one for
+`protocol=MODERN`. It mirrors Spring AI's `McpServerModernAutoConfiguration` (in-memory repositories, `McpChangeFeed`,
+HMAC request-state codec, `spring.ai.mcp.server.modern.*` settings) and serves it with a `WebMvcModernServerTransport`
+on the **legacy** endpoint (`spring.ai.mcp.server.streamable-http.mcp-endpoint`). Its `RouterFunction` is ordered
+ahead of Spring AI's legacy router and nested under a predicate from `ModernProtocolRequestMatcher`: a request goes to
+the 2026-07-28 server iff it has exactly one `MCP-Protocol-Version` header naming a non-legacy revision; everything
+else (no header, every `initialize`, legacy versions, GET/DELETE session traffic) falls through to Spring AI's legacy
+router. Routing is header-only on purpose, so a client that sends a legacy revision in the header can fall back to
+`initialize`. `DualEraRequestManager` wraps the modern server so `-32022` (UnsupportedProtocolVersion) errors also
+list the legacy revisions. Live reload reaches the 2026-07-28 server through the `ModernServerRegistrar` bean this
+configuration defines. The transport is closed on `ContextClosedEvent`, not on `Lifecycle.stop()`, because a closed
+`WebMvcModernServerTransport` cannot be reopened and answers 503 (this matters for Spring's test context cache, which
+stops and restarts cached contexts). `SSE` and stdio stay legacy-only.
+
+**SSE is deprecated, but supported:** the project owner decided to keep the `SSE` protocol until Spring AI removes it
+(Spring AI marks its SSE classes `@Deprecated(since = "2.0.0", forRemoval = true)`). Do not remove SSE support or its
+tests before that. `SseProtocolDeprecationWarning` logs a startup warning for `protocol=SSE` (not with `stdio=true`).
+Usages of Spring AI's deprecated `McpServerSseProperties` carry `@SuppressWarnings("removal")` with a comment pointing
+here; when Spring AI removes SSE, delete the SSE beans, the SSE branches of `AuthConfiguration` and
+`XForwardedHostCalculator`, the `*SseTest` integration test classes and `application-test-sse.yml`.
+
 The shared downstream `RestClient` (built via `DownstreamApiRestClients`, `EncodingMode.NONE`) performs no URI encoding
 of its own, so every caller (`ToolHandler`, `PromptRegistry`, `ResourceHandler`) must pre-encode query/path parameter
 values itself via `PlusAwareUriEncoder` before building the request URI.
@@ -261,7 +284,8 @@ constants and of the `_meta` maps emitted on tools, resources and resource conte
   and OpenAPI spec to use per test class
 - `ModernProtocol*IntegrationTest` classes cover `protocol=MODERN` with the SDK's modern client
   (`io.modelcontextprotocol.modern.client.McpClient`); they extend `OpenApiTestBase` directly because
-  `IntegrationTestBase` is built around the legacy client
+  `IntegrationTestBase` is built around the legacy client. `DualEra*IntegrationTest` classes cover both eras on one
+  endpoint (legacy and modern clients, raw JSON-RPC posts to pin exact versions, routing edge cases)
 - `@DirtiesContext` is used on integration tests that reload tools to ensure a clean Spring context per test
 - Tests use given-when-then structure, and follow F.I.R.S.T. principles (fast, isolated, repeatable, self-validating,
   thorough)

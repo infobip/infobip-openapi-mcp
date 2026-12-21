@@ -19,6 +19,7 @@ class StdioProtocolToolRegistrationTest extends OpenApiTestBase {
         // then - verify the correct bean type is registered
         then(applicationContext.containsBean("toolSpecificationsStdio")).isTrue();
         then(applicationContext.containsBean("toolSpecificationsSSE")).isFalse();
+        then(applicationContext.containsBean("sseProtocolDeprecationWarning")).isFalse();
         then(applicationContext.containsBean("toolSpecificationsStreamable")).isFalse();
         then(applicationContext.containsBean("toolSpecificationsStateless")).isFalse();
 

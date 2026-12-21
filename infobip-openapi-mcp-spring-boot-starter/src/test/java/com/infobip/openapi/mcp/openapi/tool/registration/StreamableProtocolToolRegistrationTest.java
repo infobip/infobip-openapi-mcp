@@ -19,6 +19,7 @@ class StreamableProtocolToolRegistrationTest extends OpenApiTestBase {
         // then - verify the correct bean type is registered
         then(applicationContext.containsBean("toolSpecificationsStreamable")).isTrue();
         then(applicationContext.containsBean("toolSpecificationsSSE")).isFalse();
+        then(applicationContext.containsBean("sseProtocolDeprecationWarning")).isFalse();
         then(applicationContext.containsBean("toolSpecificationsStateless")).isFalse();
         then(applicationContext.containsBean("toolSpecificationsStdio")).isFalse();
 
