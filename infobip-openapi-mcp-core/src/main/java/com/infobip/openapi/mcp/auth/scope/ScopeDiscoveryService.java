@@ -9,6 +9,7 @@ import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import java.util.*;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.ContextRefreshedEvent;
@@ -67,12 +68,44 @@ public class ScopeDiscoveryService {
         return discoveredScopes;
     }
 
-    public String scopeExtensions() {
-        return scopeProperties.scopeExtensions();
+    record OperationScopes(boolean anonymousAllowed, @Nullable List<String> scopes) {}
+
+    OperationScopes operationScopes(OpenAPI openApi, Operation operation) {
+        return scopeProperties.scopeExtensions().isEmpty()
+                ? operationScopesFromSecurityRequirements(openApi, operation)
+                : operationScopesFromExtension(operation);
     }
 
-    public List<String> readExtensionScopes(Operation operation) {
-        return readExtensionScopes(operation, scopeProperties);
+    private OperationScopes operationScopesFromExtension(Operation operation) {
+        var declaredScopes = readExtensionScopes(operation, scopeProperties);
+        return declaredScopes.isEmpty() ? new OperationScopes(true, null) : new OperationScopes(false, declaredScopes);
+    }
+
+    static OperationScopes operationScopesFromSecurityRequirements(OpenAPI openApi, Operation operation) {
+        var scopeSchemeNames = namesOfScopeBearingSchemes(openApi);
+        var effectiveSecurity = operation.getSecurity() != null ? operation.getSecurity() : openApi.getSecurity();
+        if (effectiveSecurity == null || effectiveSecurity.isEmpty()) {
+            return new OperationScopes(true, null);
+        }
+
+        var anonymousAllowed = false;
+        var oauthReferenced = false;
+        var scopes = new LinkedHashSet<String>();
+        for (var requirement : effectiveSecurity) {
+            if (requirement.isEmpty()) {
+                anonymousAllowed = true;
+                continue;
+            }
+            for (var entry : requirement.entrySet()) {
+                if (scopeSchemeNames.contains(entry.getKey())) {
+                    oauthReferenced = true;
+                    if (entry.getValue() != null) {
+                        scopes.addAll(entry.getValue());
+                    }
+                }
+            }
+        }
+        return new OperationScopes(anonymousAllowed, oauthReferenced ? List.copyOf(scopes) : null);
     }
 
     /** Scopes an operation declares through the configured {@code scope-extensions} entry, as a list or single string. */
@@ -97,7 +130,7 @@ public class ScopeDiscoveryService {
     }
 
     /** Names of the declared security schemes that carry scopes: OAuth2 and OpenID Connect. */
-    public static Set<String> namesOfScopeBearingSchemes(OpenAPI openApi) {
+    static Set<String> namesOfScopeBearingSchemes(OpenAPI openApi) {
         var securitySchemes = Optional.of(openApi)
                 .map(OpenAPI::getComponents)
                 .map(Components::getSecuritySchemes)
@@ -114,7 +147,7 @@ public class ScopeDiscoveryService {
         return names;
     }
 
-    public List<String> mandatoryScopes() {
+    List<String> mandatoryScopes() {
         return mandatoryScopes(scopeProperties);
     }
 

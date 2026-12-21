@@ -2583,13 +2583,13 @@ class ToolRegistryTest {
         @Test
         void shouldDeclareInheritedGlobalSecurityWithoutAnonymousOption() {
             given(openApiRegistry.openApi()).willReturn(parseOpenAPI(specWith("""
-                  "security": [ { "oauthScheme": [ "zalo:manage", "zalo:read" ] } ],
+                  "security": [ { "oauthScheme": [ "users:manage", "users:read" ] } ],
                 """)));
 
             var tools = declaringToolRegistry(defaultScopeProperties()).getTools();
 
             then(securitySchemesOf(tools.getFirst()))
-                    .isEqualTo(List.of(Map.of("type", "oauth2", "scopes", List.of("zalo:manage", "zalo:read"))));
+                    .isEqualTo(List.of(Map.of("type", "oauth2", "scopes", List.of("users:manage", "users:read"))));
         }
 
         @Test
@@ -2635,11 +2635,11 @@ class ToolRegistryTest {
         @Test
         void shouldAdvertiseBothOptionsWhenEmptyRequirementIsCombinedWithOAuth() {
             given(openApiRegistry.openApi()).willReturn(parseOpenAPI(specWith("""
-                  "security": [ { "oauthScheme": [ "zalo:manage" ] } ],
+                  "security": [ { "oauthScheme": [ "users:manage" ] } ],
                 """, """
                           "get": {
                             "operationId": "getForecast",
-                            "security": [ {}, { "oauthScheme": [ "zalo:read" ] } ]
+                            "security": [ {}, { "oauthScheme": [ "users:read" ] } ]
                           }
                         """)));
 
@@ -2647,21 +2647,21 @@ class ToolRegistryTest {
 
             then(securitySchemesOf(tools.getFirst()))
                     .isEqualTo(List.of(
-                            Map.of("type", "noauth"), Map.of("type", "oauth2", "scopes", List.of("zalo:read"))));
+                            Map.of("type", "noauth"), Map.of("type", "oauth2", "scopes", List.of("users:read"))));
         }
 
         @Test
         void shouldUseOperationSecurityOverInheritedGlobalSecurity() {
             given(openApiRegistry.openApi()).willReturn(parseOpenAPI(specWith("""
-                  "security": [ { "oauthScheme": [ "zalo:manage", "zalo:read" ] } ],
+                  "security": [ { "oauthScheme": [ "users:manage", "users:read" ] } ],
                 """, """
-                          "get": { "operationId": "getForecast", "security": [ { "oauthScheme": [ "zalo:read" ] } ] }
+                          "get": { "operationId": "getForecast", "security": [ { "oauthScheme": [ "users:read" ] } ] }
                         """)));
 
             var tools = declaringToolRegistry(defaultScopeProperties()).getTools();
 
             then(securitySchemesOf(tools.getFirst()))
-                    .isEqualTo(List.of(Map.of("type", "oauth2", "scopes", List.of("zalo:read"))));
+                    .isEqualTo(List.of(Map.of("type", "oauth2", "scopes", List.of("users:read"))));
         }
 
         @Test
@@ -2699,14 +2699,14 @@ class ToolRegistryTest {
         @Test
         void shouldMergeMandatoryScopesIntoOperationScopes() {
             given(openApiRegistry.openApi()).willReturn(parseOpenAPI(specWith("""
-                  "security": [ { "oauthScheme": [ "zalo:read" ] } ],
+                  "security": [ { "oauthScheme": [ "users:read" ] } ],
                 """)));
 
             var tools = declaringToolRegistry(new ScopeProperties(true, "", "required_scope", null))
                     .getTools();
 
             then(securitySchemesOf(tools.getFirst()))
-                    .isEqualTo(List.of(Map.of("type", "oauth2", "scopes", List.of("required_scope", "zalo:read"))));
+                    .isEqualTo(List.of(Map.of("type", "oauth2", "scopes", List.of("required_scope", "users:read"))));
         }
 
         @Test

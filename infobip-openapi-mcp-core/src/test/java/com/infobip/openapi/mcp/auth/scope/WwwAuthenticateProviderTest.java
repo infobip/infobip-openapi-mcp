@@ -218,7 +218,7 @@ class WwwAuthenticateProviderTest {
 
         given(oAuthProperties.wwwAuthenticate()).willReturn(givenWwwAuthenticateProperties);
         given(apiBaseUrlProvider.get()).willReturn(givenApiBaseUrl);
-        given(scopeDiscoveryService.getDiscoveredScopes()).willReturn(Set.of("zalo:manage"));
+        given(scopeDiscoveryService.getDiscoveredScopes()).willReturn(Set.of("users:manage"));
 
         // When
         var forbiddenChallenge = wwwAuthenticateProviderWithScopeService.buildWwwAuthenticateChallenge(
@@ -229,11 +229,11 @@ class WwwAuthenticateProviderTest {
         // Then
         then(forbiddenChallenge)
                 .isEqualTo("Bearer resource_metadata=\"https://api.example.com/.well-known/oauth-protected-resource\","
-                        + " scope=\"zalo:manage\", error=\"insufficient_scope\","
+                        + " scope=\"users:manage\", error=\"insufficient_scope\","
                         + " error_description=\"You need to provide valid credentials to continue\"");
         then(unauthorizedChallenge)
                 .isEqualTo("Bearer resource_metadata=\"https://api.example.com/.well-known/oauth-protected-resource\","
-                        + " scope=\"zalo:manage\", error=\"invalid_token\","
+                        + " scope=\"users:manage\", error=\"invalid_token\","
                         + " error_description=\"You need to provide valid credentials to continue\"");
     }
 

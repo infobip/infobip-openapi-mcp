@@ -4,7 +4,10 @@ import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.assertj.core.api.BDDAssertions.then;
 
 import java.util.List;
+import org.json.JSONException;
 import org.junit.jupiter.api.Test;
+import org.skyscreamer.jsonassert.JSONAssert;
+import org.skyscreamer.jsonassert.JSONCompareMode;
 import org.springframework.http.*;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -18,14 +21,7 @@ class PartialAuthOpenAiAuthenticationTest extends AuthenticationTestBase {
     private static final String TOOL_CALL_REQUEST = """
             {"jsonrpc": "2.0", "method": "tools/call", "id": 2, "params": {"name": "get_users", "arguments": {}}}""";
 
-    /** Challenge error parameters as they appear inside the JSON body, i.e. with the RFC 6750 quotes escaped. */
-    private static final String UNAUTHORIZED_ERROR_PARAMS =
-            "error=\\\"invalid_token\\\", error_description=\\\"You need to provide valid credentials to continue\\\"";
-
-    private static final String FORBIDDEN_ERROR_PARAMS =
-            "error=\\\"insufficient_scope\\\", error_description=\\\"You need to provide valid credentials to continue\\\"";
-
-    private static final String META_CHALLENGE_ARRAY_OPEN = "\"mcp/www_authenticate\":[\"Bearer resource_metadata=";
+    private static final String ERROR_DESCRIPTION = "You need to provide valid credentials to continue";
 
     @Test
     void shouldServeToolsListWithSecuritySchemesWithoutCredentials() {
@@ -43,7 +39,7 @@ class PartialAuthOpenAiAuthenticationTest extends AuthenticationTestBase {
     }
 
     @Test
-    void shouldAnnotateApiUnauthorizedResultInBandWithoutHttpChallenge() {
+    void shouldAnnotateApiUnauthorizedResultInBandWithoutHttpChallenge() throws JSONException {
         // given
         getStaticWireMockServer()
                 .stubFor(get(urlEqualTo("/users"))
@@ -59,15 +55,13 @@ class PartialAuthOpenAiAuthenticationTest extends AuthenticationTestBase {
         // then
         then(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         then(response.getHeaders().get(HttpHeaders.WWW_AUTHENTICATE)).isNull();
-        then(response.getBody()).contains("\"isError\":true");
-        then(response.getBody()).contains(META_CHALLENGE_ARRAY_OPEN);
-        then(response.getBody()).contains(UNAUTHORIZED_ERROR_PARAMS);
-        then(response.getBody()).contains("apiError").contains("denied");
+        JSONAssert.assertEquals(
+                annotatedChallengeBody("denied", "invalid_token"), response.getBody(), JSONCompareMode.STRICT);
         verifyNoAuthUrlCalls();
     }
 
     @Test
-    void shouldAnnotateApiForbiddenInBandWithScopeErrorChallenge() {
+    void shouldAnnotateApiForbiddenInBandWithScopeErrorChallenge() throws JSONException {
         // given
         getStaticWireMockServer()
                 .stubFor(get(urlEqualTo("/users"))
@@ -83,10 +77,10 @@ class PartialAuthOpenAiAuthenticationTest extends AuthenticationTestBase {
         // then — same in-band shape, the error parameter reflecting this status
         then(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         then(response.getHeaders().get(HttpHeaders.WWW_AUTHENTICATE)).isNull();
-        then(response.getBody()).contains("\"isError\":true");
-        then(response.getBody()).contains(META_CHALLENGE_ARRAY_OPEN);
-        then(response.getBody()).contains(FORBIDDEN_ERROR_PARAMS);
-        then(response.getBody()).contains("apiError").contains("insufficient");
+        JSONAssert.assertEquals(
+                annotatedChallengeBody("insufficient", "insufficient_scope"),
+                response.getBody(),
+                JSONCompareMode.STRICT);
         verifyNoAuthUrlCalls();
     }
 
@@ -133,6 +127,23 @@ class PartialAuthOpenAiAuthenticationTest extends AuthenticationTestBase {
         then(response.getBody()).doesNotContain("mcp/www_authenticate");
         then(response.getHeaders().get(HttpHeaders.WWW_AUTHENTICATE)).isNull();
         verifyNoAuthUrlCalls();
+    }
+
+    private String annotatedChallengeBody(String apiError, String error) {
+        return """
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "result": {
+                        "content": [{"type": "text", "text": "{\\\"apiError\\\":\\\"%s\\\"}"}],
+                        "isError": true,
+                        "_meta": {
+                            "mcp/www_authenticate": ["Bearer resource_metadata=\\\"%s/.well-known/oauth-protected-resource\\\", error=\\\"%s\\\", error_description=\\\"%s\\\""]
+                        }
+                    }
+                }
+                """
+                .formatted(apiError, getStaticWireMockServer().baseUrl(), error, ERROR_DESCRIPTION);
     }
 
     private String mcpUrl() {

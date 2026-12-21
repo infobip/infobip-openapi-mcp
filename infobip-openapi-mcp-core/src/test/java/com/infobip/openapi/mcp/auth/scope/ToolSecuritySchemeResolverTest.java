@@ -40,33 +40,33 @@ class ToolSecuritySchemeResolverTest {
 
         @Test
         void shouldAdvertiseInheritedGlobalScopesWithoutAnonymousOption() {
-            var openApi = openApi(List.of(requirement(OAUTH_SCHEME, "zalo:manage", "zalo:read")));
+            var openApi = openApi(List.of(requirement(OAUTH_SCHEME, "users:manage", "users:read")));
 
             var advertisement = resolve(openApi, operation(null));
 
             then(advertisement)
-                    .contains(List.of(Map.of("type", "oauth2", "scopes", List.of("zalo:manage", "zalo:read"))));
+                    .contains(List.of(Map.of("type", "oauth2", "scopes", List.of("users:manage", "users:read"))));
         }
 
         @Test
         void shouldAdvertiseOperationScopesOverInheritedGlobalOnes() {
-            var openApi = openApi(List.of(requirement(OAUTH_SCHEME, "zalo:manage", "zalo:read")));
-            var operation = operation(List.of(requirement(OAUTH_SCHEME, "zalo:read")));
+            var openApi = openApi(List.of(requirement(OAUTH_SCHEME, "users:manage", "users:read")));
+            var operation = operation(List.of(requirement(OAUTH_SCHEME, "users:read")));
 
             var advertisement = resolve(openApi, operation);
 
-            then(advertisement).contains(List.of(Map.of("type", "oauth2", "scopes", List.of("zalo:read"))));
+            then(advertisement).contains(List.of(Map.of("type", "oauth2", "scopes", List.of("users:read"))));
         }
 
         @Test
         void shouldAdvertiseBothOptionsForEmptyRequirementCombinedWithOAuth() {
-            var operation = operation(List.of(new SecurityRequirement(), requirement(OAUTH_SCHEME, "zalo:read")));
+            var operation = operation(List.of(new SecurityRequirement(), requirement(OAUTH_SCHEME, "users:read")));
 
-            var advertisement = resolve(openApi(List.of(requirement(OAUTH_SCHEME, "zalo:manage"))), operation);
+            var advertisement = resolve(openApi(List.of(requirement(OAUTH_SCHEME, "users:manage"))), operation);
 
             then(advertisement)
                     .contains(List.of(
-                            Map.of("type", "noauth"), Map.of("type", "oauth2", "scopes", List.of("zalo:read"))));
+                            Map.of("type", "noauth"), Map.of("type", "oauth2", "scopes", List.of("users:read"))));
         }
 
         @Test
@@ -90,12 +90,12 @@ class ToolSecuritySchemeResolverTest {
         @Test
         void shouldUnionScopesAcrossAlternativeRequirements() {
             var operation = operation(
-                    List.of(requirement(OAUTH_SCHEME, "zalo:read"), requirement(OAUTH_SCHEME, "zalo:manage")));
+                    List.of(requirement(OAUTH_SCHEME, "users:read"), requirement(OAUTH_SCHEME, "users:manage")));
 
             var advertisement = resolve(openApi(null), operation);
 
             then(advertisement)
-                    .contains(List.of(Map.of("type", "oauth2", "scopes", List.of("zalo:manage", "zalo:read"))));
+                    .contains(List.of(Map.of("type", "oauth2", "scopes", List.of("users:manage", "users:read"))));
         }
 
         @Test
@@ -138,9 +138,9 @@ class ToolSecuritySchemeResolverTest {
             var resolver = new ToolSecuritySchemeResolver(Optional.empty());
 
             var advertisement =
-                    wire(resolver.resolve(openApi(List.of(requirement(OAUTH_SCHEME, "zalo:read"))), operation(null)));
+                    wire(resolver.resolve(openApi(List.of(requirement(OAUTH_SCHEME, "users:read"))), operation(null)));
 
-            then(advertisement).contains(List.of(Map.of("type", "oauth2", "scopes", List.of("zalo:read"))));
+            then(advertisement).contains(List.of(Map.of("type", "oauth2", "scopes", List.of("users:read"))));
         }
     }
 
@@ -163,10 +163,10 @@ class ToolSecuritySchemeResolverTest {
             var resolver = resolver(properties("", "required_scope"));
 
             var advertisement =
-                    wire(resolver.resolve(openApi(List.of(requirement(OAUTH_SCHEME, "zalo:read"))), operation(null)));
+                    wire(resolver.resolve(openApi(List.of(requirement(OAUTH_SCHEME, "users:read"))), operation(null)));
 
             then(advertisement)
-                    .contains(List.of(Map.of("type", "oauth2", "scopes", List.of("required_scope", "zalo:read"))));
+                    .contains(List.of(Map.of("type", "oauth2", "scopes", List.of("required_scope", "users:read"))));
         }
 
         @Test

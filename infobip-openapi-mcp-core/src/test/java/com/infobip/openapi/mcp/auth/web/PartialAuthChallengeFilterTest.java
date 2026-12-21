@@ -53,7 +53,7 @@ class PartialAuthChallengeFilterTest {
                 .willReturn(ERROR_MODEL);
 
         // When
-        claudeFilter()
+        httpPlaneFilter()
                 .doFilter(request, response, chainWriting(jsonResult(UNAUTHORIZED_CHALLENGE), "application/json"));
 
         // Then
@@ -71,7 +71,7 @@ class PartialAuthChallengeFilterTest {
                 .willReturn(ERROR_MODEL);
 
         // When
-        claudeFilter().doFilter(request, response, chainWriting(jsonResult(SCOPE_ERROR_CHALLENGE), "application/json"));
+        httpPlaneFilter().doFilter(request, response, chainWriting(jsonResult(SCOPE_ERROR_CHALLENGE), "application/json"));
 
         // Then
         then(response.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
@@ -121,7 +121,7 @@ class PartialAuthChallengeFilterTest {
         var body = jsonResult(FOREIGN_ERROR_CHALLENGE);
 
         // When
-        claudeFilter().doFilter(request, response, chainWriting(body, "application/json"));
+        httpPlaneFilter().doFilter(request, response, chainWriting(body, "application/json"));
 
         // Then
         then(response.getStatus()).isEqualTo(HttpStatus.OK.value());
@@ -138,7 +138,7 @@ class PartialAuthChallengeFilterTest {
                 .willReturn(ERROR_MODEL);
 
         // When
-        claudeFilter()
+        httpPlaneFilter()
                 .doFilter(
                         request,
                         response,
@@ -176,7 +176,7 @@ class PartialAuthChallengeFilterTest {
         var body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[],\"isError\":true}}";
 
         // When
-        claudeFilter().doFilter(request, response, chainWriting(body, "application/json"));
+        httpPlaneFilter().doFilter(request, response, chainWriting(body, "application/json"));
 
         // Then
         then(response.getStatus()).isEqualTo(HttpStatus.OK.value());
@@ -194,7 +194,7 @@ class PartialAuthChallengeFilterTest {
                 + ",\"isError\":true}}";
 
         // When
-        claudeFilter().doFilter(request, response, chainWriting(body, "application/json"));
+        httpPlaneFilter().doFilter(request, response, chainWriting(body, "application/json"));
 
         // Then
         then(response.getStatus()).isEqualTo(HttpStatus.OK.value());
@@ -210,7 +210,7 @@ class PartialAuthChallengeFilterTest {
         var body = "[" + jsonResult(UNAUTHORIZED_CHALLENGE) + "]";
 
         // When
-        claudeFilter().doFilter(request, response, chainWriting(body, "application/json"));
+        httpPlaneFilter().doFilter(request, response, chainWriting(body, "application/json"));
 
         // Then
         then(response.getStatus()).isEqualTo(HttpStatus.OK.value());
@@ -225,7 +225,7 @@ class PartialAuthChallengeFilterTest {
         var responseSeenByChain = new AtomicReference<HttpServletResponse>();
 
         // When
-        claudeFilter().doFilter(request, response, (req, res) -> responseSeenByChain.set((HttpServletResponse) res));
+        httpPlaneFilter().doFilter(request, response, (req, res) -> responseSeenByChain.set((HttpServletResponse) res));
 
         // Then
         then(responseSeenByChain.get()).isSameAs(response);
@@ -238,7 +238,7 @@ class PartialAuthChallengeFilterTest {
         var response = new MockHttpServletResponse();
 
         // When
-        claudeFilter().doFilter(request, response, (req, res) -> ((HttpServletResponse) res).sendError(500));
+        httpPlaneFilter().doFilter(request, response, (req, res) -> ((HttpServletResponse) res).sendError(500));
 
         // Then
         then(response.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
@@ -265,7 +265,7 @@ class PartialAuthChallengeFilterTest {
         };
     }
 
-    private PartialAuthChallengeFilter claudeFilter() {
+    private PartialAuthChallengeFilter httpPlaneFilter() {
         return new PartialAuthChallengeFilter(
                 ChallengePlanePreference.HTTP, Optional.empty(), errorModelWriter, new ObjectMapper());
     }
