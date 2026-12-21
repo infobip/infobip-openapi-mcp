@@ -111,7 +111,8 @@ The framework follows this startup flow:
    violation is a startup-time configuration error. `getRegisteredAppResourceUris()` exposes the URIs for
    `ToolRegistry`'s cross-check
 6. Tools, prompts and resources are registered with the Spring AI MCP server (SSE, Streamable HTTP, Stateless HTTP, or
-   stdio transport)
+   stdio transport), or, with `spring.ai.mcp.server.protocol=MODERN`, with Spring AI's MCP 2026-07-28 ("modern")
+   server over HTTP or stdio (see "MCP 2026-07-28 protocol" below)
 
 **Runtime tool call flow:**
 `ToolSpecBuilder` → `ToolCallFilterChain` (ordered `ToolCallFilter` beans) → `RegisteredTool` (lowest precedence, makes
@@ -132,7 +133,28 @@ response into text or blob contents; the default decides by media type only)
 Tools, prompts and resources are all included in live reload. `ToolLiveReload` diffs each of the three against the
 refreshed OpenAPI specification and notifies connected clients via the matching `notify*ListChanged` call. Resources
 are diffed by URI, with static resources and resource templates diffed separately so that an operation switching
-between the two kinds is applied as a removal from one collection and an addition to the other.
+between the two kinds is applied as a removal from one collection and an addition to the other. For a `MODERN`
+server the diff is applied through the `ModernServerRegistrar` (implemented by `InMemoryModernServerRegistrar`), which
+removes and re-adds entries in Spring AI's in-memory repositories; the repositories broadcast list changes to
+`subscriptions/listen` clients themselves.
+
+### MCP 2026-07-28 protocol
+
+Spring AI 2.1 / MCP Java SDK 2.2 serve the 2026-07-28 revision ("modern": stateless, no `initialize` handshake,
+version and client info per request in `_meta`, `server/discover`) with a separate server and separate schema types
+(`io.modelcontextprotocol.modern.*`), activated by `protocol=MODERN`. A `MODERN` server rejects clients that start
+with `initialize`. The `com.infobip.openapi.mcp.modern` package adapts the framework to it: `ModernToolSpecBuilder`,
+`ModernPromptSpecBuilder` and `ModernResourceSpecBuilder` build `McpSyncTool`, `McpSyncPrompt` and
+`SyncResource(Template)Registration` beans (the lists Spring AI's in-memory repositories read). Each handler converts
+the request to the legacy schema type with Spring AI's `McpSchemaConverter`, runs the unchanged filter chain, and
+converts the result back; legacy `McpError`s are translated to modern `McpException`s. Requests carry their protocol
+version and client info in `McpRequestContext.ModernRequestInfo` (there is no server exchange); a tool call whose
+request has a progress token is answered with a streaming response, and progress notifications go to its
+`McpSyncNotifier`. `ModernProtocolCondition` / `NotModernProtocolCondition` select the bean sets (the old stdio beans
+must not activate under `MODERN`), and a `McpServerCustomizer<McpServer.Builder>` sets the OpenAPI-derived server
+info and instructions. The modern server's settings (`mcp-endpoint`, caching, keep-alive) come from Spring AI's
+`spring.ai.mcp.server.modern.*` properties; the auth filter URL patterns and `XForwardedHostCalculator` use its
+`mcp-endpoint`.
 
 The shared downstream `RestClient` (built via `DownstreamApiRestClients`, `EncodingMode.NONE`) performs no URI encoding
 of its own, so every caller (`ToolHandler`, `PromptRegistry`, `ResourceHandler`) must pre-encode query/path parameter
@@ -237,6 +259,9 @@ constants and of the `_meta` maps emitted on tools, resources and resource conte
 - Test OpenAPI specs are in `src/test/resources/openapi/` (both modules)
 - Integration test profiles (`application-integration.yml`, `application-test-http.yml`, etc.) configure which transport
   and OpenAPI spec to use per test class
+- `ModernProtocol*IntegrationTest` classes cover `protocol=MODERN` with the SDK's modern client
+  (`io.modelcontextprotocol.modern.client.McpClient`); they extend `OpenApiTestBase` directly because
+  `IntegrationTestBase` is built around the legacy client
 - `@DirtiesContext` is used on integration tests that reload tools to ensure a clean Spring context per test
 - Tests use given-when-then structure, and follow F.I.R.S.T. principles (fast, isolated, repeatable, self-validating,
   thorough)

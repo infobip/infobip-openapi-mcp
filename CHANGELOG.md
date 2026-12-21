@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Support for the MCP `2026-07-28` protocol revision, which makes MCP stateless: there is no `initialize`
+  handshake, and every request carries its protocol version and client information. Set
+  `spring.ai.mcp.server.protocol=MODERN` to serve the tools, prompts and resources of the OpenAPI specification over
+  it, over HTTP or stdio, configured with Spring AI's `spring.ai.mcp.server.modern.*` properties. `ToolCallFilter`,
+  `PromptCallFilter`, `ResourceCallFilter` and `ApiRequestEnricher` implementations, authentication, OAuth discovery,
+  live reload and MCP Apps work the same as on the other protocols. The server name, version and instructions derived
+  from the OpenAPI specification are reported by `server/discover`. Progress notifications are sent on the response
+  stream of a tool call whose request carries a progress token. Filters and enrichers can read the client information
+  and protocol version of such requests from `McpRequestContext`. A `MODERN` server answers only clients that speak
+  the `2026-07-28` revision.
+
+### Fixed
+
+- A request without credentials to a server with OAuth enabled is now rejected with HTTP 401 and a
+  `WWW-Authenticate` header when `infobip.openapi.mcp.security.auth.oauth.www-authenticate` is not configured.
+  Previously the request failed with HTTP 500, so MCP clients could not start the OAuth login flow.
+
 ### Changed
 
 - Upgraded to **Spring AI 2.1.0**, which brings **MCP Java SDK 2.2.0**, and to **Spring Boot 4.2.0** (Spring

@@ -117,6 +117,34 @@ spring:
         protocol: STATELESS
 ```
 
+### MCP protocol revisions
+
+The `SSE`, `STREAMABLE` and `STATELESS` protocols, and the stdio transport, serve the protocol revisions that start
+with an `initialize` handshake: up to [`2025-11-25`][25]. They are the right choice for most servers today, because
+every MCP client speaks them.
+
+The [`2026-07-28`][26] revision makes MCP stateless: there is no handshake, and every request carries its protocol
+version and client information. Set the protocol to `MODERN` to serve tools, prompts and resources over it, over
+HTTP or, together with `stdio: on`, over stdio:
+
+```yaml
+spring:
+  ai:
+    mcp:
+      server:
+        protocol: MODERN
+```
+
+The endpoint and the other settings of a `MODERN` server are configured with Spring AI's
+`spring.ai.mcp.server.modern.*` properties, for example `spring.ai.mcp.server.modern.mcp-endpoint` (`/mcp` by
+default). Tool call filters, prompt call filters, resource call filters, API request enrichers, authentication,
+progress notifications, live reload and MCP Apps work the same as on the other protocols. Progress notifications are
+sent on the response stream of a tool call whose request carries a progress token.
+
+> [!WARNING]
+> A `MODERN` server answers only clients that speak the `2026-07-28` revision. Clients that start with an
+> `initialize` handshake, which many clients still do, cannot connect to it.
+
 ## Configuration
 
 ### OpenApiFilter
@@ -846,3 +874,7 @@ This project is licensed under the [MIT License](LICENSE).
 [23]: https://modelcontextprotocol.io/extensions/client-matrix "MCP Apps client support matrix"
 
 [24]: https://github.com/modelcontextprotocol/java-sdk/issues/999 "MCP Java SDK issue #999 — extension capability support"
+
+[25]: https://modelcontextprotocol.io/specification/2025-11-25 "MCP specification revision 2025-11-25"
+
+[26]: https://modelcontextprotocol.io/specification/2026-07-28 "MCP specification revision 2026-07-28"
