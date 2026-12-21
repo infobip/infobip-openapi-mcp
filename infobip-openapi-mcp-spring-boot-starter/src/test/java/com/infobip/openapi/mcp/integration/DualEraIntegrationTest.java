@@ -206,7 +206,7 @@ class DualEraIntegrationTest {
         }
 
         @Test
-        void shouldListEveryServedRevisionWhenModernRequestNamesUnsupportedRevision() throws Exception {
+        void shouldRejectModernRequestNamingUnsupportedRevision() throws Exception {
             // Given
             var givenRequest = """
                     {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"_meta": {
@@ -221,10 +221,7 @@ class DualEraIntegrationTest {
 
             // Then
             then(actualResponse.statusCode()).isEqualTo(400);
-            then(actualResponse.body())
-                    .contains("-32022")
-                    .contains("\"supported\":[\"2026-07-28\",\"2025-11-25\",\"2025-06-18\",\"2025-03-26\","
-                            + "\"2024-11-05\"]");
+            then(actualResponse.body()).contains("-32022").contains("\"supported\":[\"2026-07-28\"]");
         }
 
         @Test
@@ -235,6 +232,19 @@ class DualEraIntegrationTest {
             // Then
             then(actualResponse.statusCode()).isEqualTo(200);
             then(actualResponse.body()).contains("\"resultType\":\"complete\"").contains("get_messages");
+        }
+
+        @Test
+        void shouldServeModernRequestWithOriginHeaderLikeEarlierRevisions() throws Exception {
+            // Given
+            var givenHeaders = new java.util.HashMap<>(MODERN_TOOLS_LIST_HEADERS);
+            givenHeaders.put("Origin", "http://localhost:" + port);
+
+            // When
+            var actualResponse = postToMcpEndpoint(port, MODERN_TOOLS_LIST_REQUEST, givenHeaders);
+
+            // Then
+            then(actualResponse.statusCode()).isEqualTo(200);
         }
 
         /**

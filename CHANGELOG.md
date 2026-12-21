@@ -15,9 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     clients that switch to the `2026-07-28` revision when a server supports it, such as Claude Code, use it, while
     clients that start with an `initialize` handshake keep working unchanged. Each request is routed by its
     `MCP-Protocol-Version` header: a request that names `2026-07-28` or a later revision is served over that revision,
-    every other request is served as before. When a `2026-07-28` request names a revision the server does not support,
-    the error lists both the `2026-07-28` revision and the earlier revisions, so clients can fall back to the
-    `initialize` handshake. This is enabled by default and can be turned off with
+    every other request is served as before. This is enabled by default and can be turned off with
     `infobip.openapi.mcp.modern-protocol.enabled: false`. The `SSE` protocol and the stdio transport keep serving only
     the earlier revisions.
   - Setting `spring.ai.mcp.server.protocol=MODERN` serves only the `2026-07-28` revision, over HTTP or stdio. A
@@ -43,11 +41,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when it is used. Support will be removed when Spring AI removes it. Migrate to the `STREAMABLE` or `STATELESS`
   protocol, which also serve clients of the MCP `2026-07-28` revision.
 
-- Upgraded to **Spring AI 2.1.0**, which brings **MCP Java SDK 2.2.0**, and to **Spring Boot 4.2.0** (Spring
-  Framework 7.1, Reactor 2026.0.0). Servers on the SSE, Streamable HTTP, Stateless HTTP and stdio transports keep
-  negotiating the same protocol revisions as before, so existing MCP clients continue to work unchanged. Tomcat embed
-  libraries are upgraded to 11.0.30, ahead of the 11.0.27 that Spring Boot 4.2.0 manages, to remediate CVE-2026-116830,
-  CVE-2026-135329, CVE-2026-116600 and other issues fixed in 11.0.29 and 11.0.30.
+- Upgraded to **Spring AI 2.1.1**, which brings **MCP Java SDK 2.2.1**, and to **Spring Boot 4.2.1** (Spring
+  Framework 7.1, Reactor 2026.0.1, Tomcat 11.0.30). Servers on the SSE, Streamable HTTP, Stateless HTTP and stdio
+  transports keep negotiating the same protocol revisions as before, so existing MCP clients continue to work
+  unchanged. The Tomcat version override is removed, because Spring Boot 4.2.1 manages a Tomcat version with the
+  CVE fixes it was pinned for.
 
 ## 1.1.2
 

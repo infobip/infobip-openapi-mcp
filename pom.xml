@@ -50,13 +50,12 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
         <!-- Dependencies: -->
-        <spring-ai.version>2.1.0</spring-ai.version>
-        <spring-boot.version>4.2.0</spring-boot.version>
+        <spring-ai.version>2.1.1</spring-ai.version>
+        <spring-boot.version>4.2.1</spring-boot.version>
         <jspecify.version>1.0.1</jspecify.version>
         <wiremock.version>3.13.2</wiremock.version>
         <jackson2.version>2.21.9</jackson2.version>
         <jackson3.version>3.1.9</jackson3.version>
-        <tomcat.version>11.0.30</tomcat.version>
     </properties>
 
     <dependencyManagement>
@@ -90,26 +89,6 @@
                 <version>${spring-boot.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
-            </dependency>
-
-            <!-- Tomcat: pinned ahead of Spring Boot 4.2.0 (11.0.27) to remediate CVEs fixed in 11.0.29 and
-                 11.0.30, such as CVE-2026-116830 (HTTP/2 DoS), CVE-2026-135329 (AJP request smuggling) and
-                 CVE-2026-116600 (WebSocket DoS). -->
-            <!-- TODO: remove after Spring Boot manages 11.0.30 or newer -->
-            <dependency>
-                <groupId>org.apache.tomcat.embed</groupId>
-                <artifactId>tomcat-embed-core</artifactId>
-                <version>${tomcat.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.apache.tomcat.embed</groupId>
-                <artifactId>tomcat-embed-websocket</artifactId>
-                <version>${tomcat.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.apache.tomcat.embed</groupId>
-                <artifactId>tomcat-embed-el</artifactId>
-                <version>${tomcat.version}</version>
             </dependency>
 
             <!-- Utilities-->

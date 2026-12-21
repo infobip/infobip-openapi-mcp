@@ -166,8 +166,10 @@ ahead of Spring AI's legacy router and nested under a predicate from `ModernProt
 the 2026-07-28 server iff it has exactly one `MCP-Protocol-Version` header naming a non-legacy revision; everything
 else (no header, every `initialize`, legacy versions, GET/DELETE session traffic) falls through to Spring AI's legacy
 router. Routing is header-only on purpose, so a client that sends a legacy revision in the header can fall back to
-`initialize`. `DualEraRequestManager` wraps the modern server so `-32022` (UnsupportedProtocolVersion) errors also
-list the legacy revisions. Live reload reaches the 2026-07-28 server through the `ModernServerRegistrar` bean this
+`initialize`. `-32022` (UnsupportedProtocolVersion) errors list only the 2026-07-28 revisions, matching
+`server/discover` (the MCP conformance suite requires that). The transport uses the `ServerHttpHeaderValidator` bean
+if there is one, otherwise none, like Spring AI's legacy transport on the same endpoint (the SDK default rejects any
+`Origin`). Live reload reaches the 2026-07-28 server through the `ModernServerRegistrar` bean this
 configuration defines. The transport is closed on `ContextClosedEvent`, not on `Lifecycle.stop()`, because a closed
 `WebMvcModernServerTransport` cannot be reopened and answers 503 (this matters for Spring's test context cache, which
 stops and restarts cached contexts). `SSE` and stdio stay legacy-only.

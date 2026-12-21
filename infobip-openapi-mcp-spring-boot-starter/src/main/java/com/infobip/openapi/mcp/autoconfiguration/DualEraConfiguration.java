@@ -3,7 +3,6 @@ package com.infobip.openapi.mcp.autoconfiguration;
 import com.infobip.openapi.mcp.McpRequestContextFactory;
 import com.infobip.openapi.mcp.config.ModernProtocolProperties;
 import com.infobip.openapi.mcp.config.OpenApiMcpProperties;
-import com.infobip.openapi.mcp.modern.DualEraRequestManager;
 import com.infobip.openapi.mcp.modern.InMemoryModernServerRegistrar;
 import com.infobip.openapi.mcp.modern.ModernPromptSpecBuilder;
 import com.infobip.openapi.mcp.modern.ModernProtocolRequestMatcher;
@@ -31,8 +30,6 @@ import io.modelcontextprotocol.modern.server.feature.ToolsFeature;
 import io.modelcontextprotocol.server.McpTransportContextExtractor;
 import io.modelcontextprotocol.server.transport.ServerHttpHeaderValidator;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -246,17 +243,15 @@ class DualEraConfiguration {
             ObjectProvider<McpTransportContextExtractor<org.springframework.web.servlet.function.ServerRequest>>
                     contextExtractor,
             ObjectProvider<McpServerCustomizer<WebMvcModernServerTransport.Builder>> customizers) {
-        var mcpJsonMapper = mcpJsonMapper(jsonMapper);
-        var requestManager =
-                new DualEraRequestManager(dualEraModernServer, mcpJsonMapper, legacyProtocolVersionsNewestFirst());
-        var builder = WebMvcModernServerTransport.builder(requestManager)
-                .jsonMapper(mcpJsonMapper)
+        var builder = WebMvcModernServerTransport.builder(dualEraModernServer)
+                .jsonMapper(mcpJsonMapper(jsonMapper))
                 // Both eras are served on the endpoint of the earlier revisions.
                 .messageEndpoint(streamableHttpProperties.getMcpEndpoint())
                 .keepAliveInterval(modernProperties.effectiveKeepAliveInterval())
                 .maxRequestSize((int) Math.min(
                         Integer.MAX_VALUE, modernProperties.getMaxRequestSize().toBytes()));
-        headerValidator.ifAvailable(builder::httpHeaderValidator);
+        // Validate Origin/Host like Spring AI's transport of the earlier revisions on the same endpoint does.
+        builder.httpHeaderValidator(headerValidator.getIfAvailable(() -> ServerHttpHeaderValidator.NOOP));
         contextExtractor.ifAvailable(builder::contextExtractor);
         customizers.orderedStream().forEach(customizer -> customizer.customize(builder));
         return builder.build();
@@ -299,12 +294,6 @@ class DualEraConfiguration {
     private static McpJsonMapper mcpJsonMapper(ObjectProvider<JsonMapper> jsonMapper) {
         var mapper = jsonMapper.getIfAvailable();
         return mapper != null ? new JacksonMcpJsonMapper(mapper) : McpJsonDefaults.getMapper();
-    }
-
-    private static List<String> legacyProtocolVersionsNewestFirst() {
-        var versions = new ArrayList<>(ModernProtocolRequestMatcher.LEGACY_PROTOCOL_VERSIONS);
-        versions.sort(Comparator.reverseOrder());
-        return versions;
     }
 
     /**
