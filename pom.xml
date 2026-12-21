@@ -59,7 +59,7 @@
         <wiremock.version>3.13.2</wiremock.version>
         <jackson2.version>2.21.9</jackson2.version>
         <jackson3.version>3.1.9</jackson3.version>
-        <tomcat.version>11.0.26</tomcat.version>
+        <tomcat.version>11.0.29</tomcat.version>
     </properties>
 
     <dependencyManagement>
