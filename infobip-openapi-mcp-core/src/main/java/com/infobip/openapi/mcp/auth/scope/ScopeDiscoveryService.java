@@ -68,7 +68,8 @@ public class ScopeDiscoveryService {
         return discoveredScopes;
     }
 
-    record OperationScopes(boolean anonymousAllowed, @Nullable List<String> scopes) {}
+    record OperationScopes(
+            boolean anonymousAllowed, @Nullable List<String> scopes) {}
 
     OperationScopes operationScopes(OpenAPI openApi, Operation operation) {
         return scopeProperties.scopeExtensions().isEmpty()

@@ -71,7 +71,8 @@ class PartialAuthChallengeFilterTest {
                 .willReturn(ERROR_MODEL);
 
         // When
-        httpPlaneFilter().doFilter(request, response, chainWriting(jsonResult(SCOPE_ERROR_CHALLENGE), "application/json"));
+        httpPlaneFilter()
+                .doFilter(request, response, chainWriting(jsonResult(SCOPE_ERROR_CHALLENGE), "application/json"));
 
         // Then
         then(response.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());

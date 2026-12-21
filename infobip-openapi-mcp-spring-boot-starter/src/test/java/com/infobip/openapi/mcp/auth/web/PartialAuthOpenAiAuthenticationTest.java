@@ -142,8 +142,7 @@ class PartialAuthOpenAiAuthenticationTest extends AuthenticationTestBase {
                         }
                     }
                 }
-                """
-                .formatted(apiError, getStaticWireMockServer().baseUrl(), error, ERROR_DESCRIPTION);
+                """.formatted(apiError, getStaticWireMockServer().baseUrl(), error, ERROR_DESCRIPTION);
     }
 
     private String mcpUrl() {
