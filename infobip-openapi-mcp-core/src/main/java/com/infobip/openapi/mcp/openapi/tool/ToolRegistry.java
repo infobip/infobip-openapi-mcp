@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.infobip.openapi.mcp.apps.AppMeta;
 import com.infobip.openapi.mcp.apps.AppStructuredContent;
 import com.infobip.openapi.mcp.apps.AppToolExtension;
+import com.infobip.openapi.mcp.auth.scope.ToolSecurityScheme;
+import com.infobip.openapi.mcp.auth.scope.ToolSecuritySchemeResolver;
 import com.infobip.openapi.mcp.config.OpenApiMcpProperties;
 import com.infobip.openapi.mcp.openapi.OpenApiRegistry;
 import com.infobip.openapi.mcp.openapi.schema.ComposedExample;
@@ -21,6 +23,7 @@ import io.swagger.v3.oas.models.PathItem;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -55,6 +58,9 @@ public class ToolRegistry {
     private static final Logger LOGGER = LoggerFactory.getLogger(ToolRegistry.class);
     private static final TypeReference<Map<String, Object>> JSON_SCHEMA_MAP_TYPE = new TypeReference<>() {};
 
+    /** {@code _meta} key advertising a tool's authentication options in the partial-authentication modes. */
+    private static final String SECURITY_SCHEMES_META_KEY = "securitySchemes";
+
     private final OpenApiRegistry openApiRegistry;
     private final NamingStrategy namingStrategy;
     private final InputSchemaComposer inputSchemaComposer;
@@ -65,6 +71,7 @@ public class ToolRegistry {
     private final JsonMapper jsonSchemaMapper = JsonMapper.builder().build();
     private final OpenApiMcpProperties properties;
     private final @Nullable ResourceRegistry resourceRegistry;
+    private final Optional<ToolSecuritySchemeResolver> securitySchemeResolver;
 
     private List<RegisteredTool> registeredToolsCache = List.of();
 
@@ -104,6 +111,31 @@ public class ToolRegistry {
             ToolAnnotationResolver toolAnnotationResolver,
             OpenApiMcpProperties properties,
             @Nullable ResourceRegistry resourceRegistry) {
+        this(
+                openApiRegistry,
+                namingStrategy,
+                inputSchemaComposer,
+                inputExampleComposer,
+                toolHandler,
+                openApiMapperFactory,
+                toolAnnotationResolver,
+                properties,
+                resourceRegistry,
+                Optional.empty());
+    }
+
+    /** The resolver's presence is the advertisement switch. */
+    public ToolRegistry(
+            OpenApiRegistry openApiRegistry,
+            NamingStrategy namingStrategy,
+            InputSchemaComposer inputSchemaComposer,
+            InputExampleComposer inputExampleComposer,
+            ToolHandler toolHandler,
+            OpenApiMapperFactory openApiMapperFactory,
+            ToolAnnotationResolver toolAnnotationResolver,
+            OpenApiMcpProperties properties,
+            @Nullable ResourceRegistry resourceRegistry,
+            Optional<ToolSecuritySchemeResolver> securitySchemeResolver) {
         this.openApiRegistry = openApiRegistry;
         this.namingStrategy = namingStrategy;
         this.inputSchemaComposer = inputSchemaComposer;
@@ -113,6 +145,7 @@ public class ToolRegistry {
         this.toolAnnotationResolver = toolAnnotationResolver;
         this.properties = properties;
         this.resourceRegistry = resourceRegistry;
+        this.securitySchemeResolver = securitySchemeResolver;
     }
 
     /**
@@ -158,8 +191,11 @@ public class ToolRegistry {
                             .inputSchema(resolveJsonSchema(fullOperation))
                             .annotations(toolAnnotationResolver.resolve(fullOperation, toolName));
                     if (appToolExtension != null) {
-                        toolBuilder.meta(AppMeta.toolMeta(appToolExtension));
                         appLinkedTools.put(toolName, appToolExtension);
+                    }
+                    var meta = composeToolMeta(appToolExtension, fullOperation);
+                    if (!meta.isEmpty()) {
+                        toolBuilder.meta(meta);
                     }
                     var tool = toolBuilder.build();
 
@@ -187,6 +223,20 @@ public class ToolRegistry {
 
     private boolean isPromptOperation(FullOperation fullOperation, Set<String> promptPaths) {
         return fullOperation.method() == PathItem.HttpMethod.GET && promptPaths.contains(fullOperation.path());
+    }
+
+    // the tool builder replaces rather than merges metadata, so all producers go through this single composition
+    private Map<String, Object> composeToolMeta(
+            @Nullable AppToolExtension appToolExtension, FullOperation fullOperation) {
+        Map<String, Object> meta = appToolExtension != null
+                ? new LinkedHashMap<>(AppMeta.toolMeta(appToolExtension))
+                : new LinkedHashMap<>();
+        securitySchemeResolver
+                .flatMap(resolver -> resolver.resolve(fullOperation.openApi(), fullOperation.operation()))
+                .ifPresent(schemes -> meta.put(
+                        SECURITY_SCHEMES_META_KEY,
+                        schemes.stream().map(ToolSecurityScheme::toWire).toList()));
+        return meta;
     }
 
     private @Nullable AppToolExtension parseAppToolExtension(FullOperation fullOperation) {

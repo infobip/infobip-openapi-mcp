@@ -9,6 +9,7 @@ import com.infobip.openapi.mcp.McpRequestContext;
 import com.infobip.openapi.mcp.McpRequestContextFactory;
 import com.infobip.openapi.mcp.auth.AuthProperties;
 import com.infobip.openapi.mcp.auth.CredentialProvider;
+import com.infobip.openapi.mcp.auth.scope.WwwAuthenticateProvider;
 import com.infobip.openapi.mcp.enricher.ApiRequestEnricherChain;
 import com.infobip.openapi.mcp.error.ErrorModelWriter;
 import jakarta.servlet.FilterChain;
@@ -40,6 +41,9 @@ class InitialAuthenticationFilterTest {
 
     @Mock
     private FilterChain filterChain;
+
+    @Mock
+    private WwwAuthenticateProvider wwwAuthenticateProvider;
 
     @Test
     void shouldReturn401WhenCredentialProviderThrows() throws Exception {

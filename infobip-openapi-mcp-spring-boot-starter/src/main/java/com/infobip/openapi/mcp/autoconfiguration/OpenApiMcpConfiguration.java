@@ -5,7 +5,9 @@ import static com.infobip.openapi.mcp.autoconfiguration.Qualifiers.TOOL_HANDLER_
 import com.infobip.openapi.mcp.McpRequestContextFactory;
 import com.infobip.openapi.mcp.auth.CredentialProvider;
 import com.infobip.openapi.mcp.auth.HttpServletRequestCredentialProvider;
+import com.infobip.openapi.mcp.auth.PartialAuthChallengeHandler;
 import com.infobip.openapi.mcp.auth.scope.ScopeDiscoveryService;
+import com.infobip.openapi.mcp.auth.scope.ToolSecuritySchemeResolver;
 import com.infobip.openapi.mcp.config.ApiBaseUrlConfig;
 import com.infobip.openapi.mcp.config.ApiBaseUrlProvider;
 import com.infobip.openapi.mcp.config.DownstreamApiRestClients;
@@ -65,6 +67,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.Environment;
 import org.springframework.web.client.RestClient;
@@ -199,7 +202,8 @@ class OpenApiMcpConfiguration {
             ApiRequestEnricherChain enricherChain,
             MetricService metricService,
             CredentialProvider credentialProvider,
-            ProgressUpdateProvider progressUpdateProvider) {
+            ProgressUpdateProvider progressUpdateProvider,
+            Optional<PartialAuthChallengeHandler> partialAuthChallengeHandler) {
         return new ToolHandler(
                 restClient,
                 errorModelWriter,
@@ -207,12 +211,20 @@ class OpenApiMcpConfiguration {
                 enricherChain,
                 metricService,
                 credentialProvider,
-                progressUpdateProvider);
+                progressUpdateProvider,
+                partialAuthChallengeHandler);
     }
 
     @Bean
     public ToolAnnotationResolver toolAnnotationResolver(OpenApiMcpProperties properties) {
         return new ToolAnnotationResolver(properties.tools().annotations());
+    }
+
+    @Bean
+    @Conditional(SecuritySchemesAdvertisementCondition.class)
+    public ToolSecuritySchemeResolver toolSecuritySchemeResolver(
+            Optional<ScopeDiscoveryService> scopeDiscoveryService) {
+        return new ToolSecuritySchemeResolver(scopeDiscoveryService);
     }
 
     @Bean
@@ -225,7 +237,8 @@ class OpenApiMcpConfiguration {
             OpenApiMapperFactory openApiMapperFactory,
             ToolAnnotationResolver toolAnnotationResolver,
             OpenApiMcpProperties properties,
-            ResourceRegistry resourceRegistry) {
+            ResourceRegistry resourceRegistry,
+            Optional<ToolSecuritySchemeResolver> securitySchemeResolver) {
         return new ToolRegistry(
                 openApiRegistry,
                 namingStrategy,
@@ -235,7 +248,8 @@ class OpenApiMcpConfiguration {
                 openApiMapperFactory,
                 toolAnnotationResolver,
                 properties,
-                resourceRegistry);
+                resourceRegistry,
+                securitySchemeResolver);
     }
 
     @Bean
