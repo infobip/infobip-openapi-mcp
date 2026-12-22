@@ -39,4 +39,24 @@ public abstract class PartialAuthIntegrationTestBase extends IntegrationTestBase
                 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"%s","arguments":{}}}\
                 """.formatted(toolName);
     }
+
+    protected String inBandChallengeBody() {
+        var challenge = """
+                Bearer resource_metadata="%s/.well-known/oauth-protected-resource", scope="required_scope", \
+                error="invalid_token", error_description="You need to provide valid credentials to continue"\
+                """.formatted(getStaticWireMockServer().baseUrl()).replace("\"", "\\\"");
+        return """
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                        "content": [{"type": "text", "text": "{\\\"apiError\\\":\\\"denied\\\"}"}],
+                        "isError": true,
+                        "_meta": {
+                            "mcp/www_authenticate": ["%s"]
+                        }
+                    }
+                }
+                """.formatted(challenge);
+    }
 }

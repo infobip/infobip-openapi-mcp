@@ -45,6 +45,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Semaphore;
 import java.util.stream.Stream;
+import org.json.JSONException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -55,6 +56,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.skyscreamer.jsonassert.JSONAssert;
+import org.skyscreamer.jsonassert.JSONCompareMode;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -1353,7 +1356,7 @@ class ToolHandlerTest {
         }
 
         @Test
-        void shouldNotAnnotateSyntheticUnauthorizedFromCredentialProviderFailure() {
+        void shouldNotAnnotateSyntheticUnauthorizedFromCredentialProviderFailure() throws JSONException {
             CredentialProvider failingCredentialProvider = context -> {
                 throw new IllegalStateException("credential extraction failed");
             };
@@ -1364,7 +1367,10 @@ class ToolHandlerTest {
                             authAnnotatedOperation(), DecomposedRequestData.empty(), createTestContext(request));
 
             then(result.isError()).isTrue();
-            then(extractTextContent(result.content())).isEqualTo(EXPECTED_UNAUTHORIZED_ERROR_JSON);
+            JSONAssert.assertEquals(
+                    EXPECTED_UNAUTHORIZED_ERROR_JSON,
+                    extractTextContent(result.content()),
+                    JSONCompareMode.NON_EXTENSIBLE);
             then(result.meta()).isNull();
         }
 

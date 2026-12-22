@@ -6,7 +6,10 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.BDDAssertions.then;
 
 import com.infobip.openapi.mcp.integration.base.PartialAuthIntegrationTestBase;
+import org.json.JSONException;
 import org.junit.jupiter.api.Test;
+import org.skyscreamer.jsonassert.JSONAssert;
+import org.skyscreamer.jsonassert.JSONCompareMode;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
@@ -36,13 +39,13 @@ class PartialAuthAutodetectClientHintsIntegrationTest extends PartialAuthIntegra
     }
 
     @Test
-    void shouldKeepUnmatchedClientOnDefaultInMetaPlane() {
+    void shouldKeepUnmatchedClientOnDefaultInMetaPlane() throws JSONException {
         given401ReturningTool();
 
         var response = postJsonRpcAs("SomeClient/1.0", toolsCallBody("get_test"));
 
         then(response.statusCode()).isEqualTo(200);
-        then(response.body()).contains("\"isError\":true").contains("mcp/www_authenticate");
+        JSONAssert.assertEquals(inBandChallengeBody(), response.body(), JSONCompareMode.NON_EXTENSIBLE);
     }
 
     private void given401ReturningTool() {

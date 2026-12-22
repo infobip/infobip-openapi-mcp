@@ -4,7 +4,10 @@ import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.assertj.core.api.BDDAssertions.then;
 
 import java.util.List;
+import org.json.JSONException;
 import org.junit.jupiter.api.Test;
+import org.skyscreamer.jsonassert.JSONAssert;
+import org.skyscreamer.jsonassert.JSONCompareMode;
 import org.springframework.http.*;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -25,7 +28,7 @@ class PartialAuthClaudeAuthenticationFilterTest extends AuthenticationTestBase {
             "{\"error\":\"Forbidden\",\"description\":\"Access denied. You don't have permission to access this resource.\"}";
 
     @Test
-    void shouldServeToolsListWithoutCredentials() {
+    void shouldServeToolsListWithoutCredentials() throws JSONException {
         // given
         var entity = jsonRpcEntity(TOOLS_LIST_REQUEST, null);
 
@@ -34,12 +37,20 @@ class PartialAuthClaudeAuthenticationFilterTest extends AuthenticationTestBase {
 
         // then
         then(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        then(response.getBody()).contains("get_users");
+        JSONAssert.assertEquals("""
+                {
+                    "id": 1,
+                    "result": {"tools": [
+                        {"name": "get_users"},
+                        {"name": "create_user"},
+                        {"name": "get_user_by_id"}
+                    ]}
+                }""", response.getBody(), JSONCompareMode.LENIENT);
         verifyNoAuthUrlCalls();
     }
 
     @Test
-    void shouldCallApiWithoutCredentialsWhenApiAllowsIt() {
+    void shouldCallApiWithoutCredentialsWhenApiAllowsIt() throws JSONException {
         // given
         getStaticWireMockServer()
                 .stubFor(get(urlEqualTo("/users"))
@@ -54,13 +65,13 @@ class PartialAuthClaudeAuthenticationFilterTest extends AuthenticationTestBase {
 
         // then
         then(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        then(response.getBody()).contains("\"isError\":false");
-        then(response.getBody()).contains("public");
+        JSONAssert.assertEquals(
+                toolCallBody("{\"data\":\"public\"}", false), response.getBody(), JSONCompareMode.NON_EXTENSIBLE);
         verifyNoAuthUrlCalls();
     }
 
     @Test
-    void shouldRemapApiUnauthorizedIntoHttpChallenge() {
+    void shouldRemapApiUnauthorizedIntoHttpChallenge() throws JSONException {
         // given
         getStaticWireMockServer()
                 .stubFor(get(urlEqualTo("/users"))
@@ -79,12 +90,12 @@ class PartialAuthClaudeAuthenticationFilterTest extends AuthenticationTestBase {
                 .startsWith("Bearer resource_metadata=")
                 .contains("error=\"invalid_token\"");
         then(response.getHeaders().getContentType().toString()).contains("application/json");
-        then(response.getBody()).isEqualTo(UNAUTHORIZED_ERROR_MODEL_BODY);
+        JSONAssert.assertEquals(UNAUTHORIZED_ERROR_MODEL_BODY, response.getBody(), JSONCompareMode.NON_EXTENSIBLE);
         verifyNoAuthUrlCalls();
     }
 
     @Test
-    void shouldRemapApiForbiddenIntoScopeErrorChallenge() {
+    void shouldRemapApiForbiddenIntoScopeErrorChallenge() throws JSONException {
         // given
         getStaticWireMockServer()
                 .stubFor(get(urlEqualTo("/users"))
@@ -100,12 +111,12 @@ class PartialAuthClaudeAuthenticationFilterTest extends AuthenticationTestBase {
         // then
         then(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         then(response.getHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE)).contains("error=\"insufficient_scope\"");
-        then(response.getBody()).isEqualTo(FORBIDDEN_ERROR_MODEL_BODY);
+        JSONAssert.assertEquals(FORBIDDEN_ERROR_MODEL_BODY, response.getBody(), JSONCompareMode.NON_EXTENSIBLE);
         verifyNoAuthUrlCalls();
     }
 
     @Test
-    void shouldForwardAuthorizationHeaderToApiWithoutValidatingIt() {
+    void shouldForwardAuthorizationHeaderToApiWithoutValidatingIt() throws JSONException {
         // given
         getStaticWireMockServer()
                 .stubFor(get(urlEqualTo("/users"))
@@ -121,7 +132,8 @@ class PartialAuthClaudeAuthenticationFilterTest extends AuthenticationTestBase {
 
         // then
         then(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        then(response.getBody()).contains("authorized");
+        JSONAssert.assertEquals(
+                toolCallBody("{\"data\":\"authorized\"}", false), response.getBody(), JSONCompareMode.NON_EXTENSIBLE);
         getStaticWireMockServer()
                 .verify(getRequestedFor(urlEqualTo("/users"))
                         .withHeader("Authorization", equalTo("Bearer api-native-token")));
@@ -129,7 +141,7 @@ class PartialAuthClaudeAuthenticationFilterTest extends AuthenticationTestBase {
     }
 
     @Test
-    void shouldLeaveNonAuthorizationApiErrorsAsMcpLevelErrors() {
+    void shouldLeaveNonAuthorizationApiErrorsAsMcpLevelErrors() throws JSONException {
         // given
         getStaticWireMockServer()
                 .stubFor(get(urlEqualTo("/users"))
@@ -144,10 +156,23 @@ class PartialAuthClaudeAuthenticationFilterTest extends AuthenticationTestBase {
 
         // then
         then(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        then(response.getBody()).contains("\"isError\":true");
-        then(response.getBody()).contains("apiError").contains("boom");
+        JSONAssert.assertEquals(
+                toolCallBody("{\"apiError\":\"boom\"}", true), response.getBody(), JSONCompareMode.NON_EXTENSIBLE);
         then(response.getHeaders().get(HttpHeaders.WWW_AUTHENTICATE)).isNull();
         verifyNoAuthUrlCalls();
+    }
+
+    private String toolCallBody(String apiResponseBody, boolean isError) {
+        return """
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "result": {
+                        "isError": %s,
+                        "content": [{"type": "text", "text": "%s"}]
+                    }
+                }
+                """.formatted(isError, apiResponseBody.replace("\"", "\\\""));
     }
 
     private String mcpUrl() {

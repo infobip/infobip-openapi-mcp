@@ -24,7 +24,7 @@ class PartialAuthOpenAiAuthenticationTest extends AuthenticationTestBase {
     private static final String ERROR_DESCRIPTION = "You need to provide valid credentials to continue";
 
     @Test
-    void shouldServeToolsListWithSecuritySchemesWithoutCredentials() {
+    void shouldServeToolsListWithSecuritySchemesWithoutCredentials() throws JSONException {
         // given
         var entity = jsonRpcEntity(TOOLS_LIST_REQUEST, null);
 
@@ -33,8 +33,15 @@ class PartialAuthOpenAiAuthenticationTest extends AuthenticationTestBase {
 
         // then
         then(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        then(response.getBody()).contains("get_users");
-        then(response.getBody()).contains("\"securitySchemes\":[{\"type\":\"noauth\"}]");
+        JSONAssert.assertEquals("""
+                {
+                    "id": 1,
+                    "result": {"tools": [
+                        {"name": "get_users", "_meta": {"securitySchemes": [{"type": "noauth"}]}},
+                        {"name": "create_user"},
+                        {"name": "get_user_by_id"}
+                    ]}
+                }""", response.getBody(), JSONCompareMode.LENIENT);
         verifyNoAuthUrlCalls();
     }
 
@@ -85,7 +92,7 @@ class PartialAuthOpenAiAuthenticationTest extends AuthenticationTestBase {
     }
 
     @Test
-    void shouldNotAnnotateSuccessfulToolCall() {
+    void shouldNotAnnotateSuccessfulToolCall() throws JSONException {
         // given
         getStaticWireMockServer()
                 .stubFor(get(urlEqualTo("/users"))
@@ -100,14 +107,14 @@ class PartialAuthOpenAiAuthenticationTest extends AuthenticationTestBase {
 
         // then
         then(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        then(response.getBody()).contains("\"isError\":false");
-        then(response.getBody()).contains("public");
+        JSONAssert.assertEquals(
+                toolCallBody("{\"data\":\"public\"}", false), response.getBody(), JSONCompareMode.NON_EXTENSIBLE);
         then(response.getBody()).doesNotContain("mcp/www_authenticate");
         verifyNoAuthUrlCalls();
     }
 
     @Test
-    void shouldNotAnnotateNonAuthorizationApiError() {
+    void shouldNotAnnotateNonAuthorizationApiError() throws JSONException {
         // given
         getStaticWireMockServer()
                 .stubFor(get(urlEqualTo("/users"))
@@ -122,11 +129,24 @@ class PartialAuthOpenAiAuthenticationTest extends AuthenticationTestBase {
 
         // then
         then(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        then(response.getBody()).contains("\"isError\":true");
-        then(response.getBody()).contains("apiError").contains("boom");
+        JSONAssert.assertEquals(
+                toolCallBody("{\"apiError\":\"boom\"}", true), response.getBody(), JSONCompareMode.NON_EXTENSIBLE);
         then(response.getBody()).doesNotContain("mcp/www_authenticate");
         then(response.getHeaders().get(HttpHeaders.WWW_AUTHENTICATE)).isNull();
         verifyNoAuthUrlCalls();
+    }
+
+    private String toolCallBody(String apiResponseBody, boolean isError) {
+        return """
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "result": {
+                        "isError": %s,
+                        "content": [{"type": "text", "text": "%s"}]
+                    }
+                }
+                """.formatted(isError, apiResponseBody.replace("\"", "\\\""));
     }
 
     private String annotatedChallengeBody(String apiError, String error) {

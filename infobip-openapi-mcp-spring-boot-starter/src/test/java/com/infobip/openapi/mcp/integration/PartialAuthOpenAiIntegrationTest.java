@@ -9,7 +9,10 @@ import com.infobip.openapi.mcp.integration.base.PartialAuthIntegrationTestBase;
 import io.modelcontextprotocol.spec.McpSchema;
 import java.util.List;
 import java.util.Map;
+import org.json.JSONException;
 import org.junit.jupiter.api.Test;
+import org.skyscreamer.jsonassert.JSONAssert;
+import org.skyscreamer.jsonassert.JSONCompareMode;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
@@ -69,7 +72,7 @@ class PartialAuthOpenAiIntegrationTest extends PartialAuthIntegrationTestBase {
     }
 
     @Test
-    void shouldCarryInBandChallengeOnApiUnauthorizedToolCall() {
+    void shouldCarryInBandChallengeOnApiUnauthorizedToolCall() throws JSONException {
         // Given
         givenOpenAPISpecification("/openapi/base.json");
         getStaticWireMockServer()
@@ -89,7 +92,10 @@ class PartialAuthOpenAiIntegrationTest extends PartialAuthIntegrationTestBase {
 
             // Then
             then(result.isError()).isTrue();
-            then(((McpSchema.TextContent) result.content().getFirst()).text()).isEqualTo("{\"apiError\":\"denied\"}");
+            JSONAssert.assertEquals(
+                    "{\"apiError\":\"denied\"}",
+                    ((McpSchema.TextContent) result.content().getFirst()).text(),
+                    JSONCompareMode.NON_EXTENSIBLE);
             then(result.meta()).containsOnlyKeys("mcp/www_authenticate");
             var challenges = result.meta().get("mcp/www_authenticate");
             then(challenges).isInstanceOf(List.class);
