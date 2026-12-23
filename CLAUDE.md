@@ -111,7 +111,8 @@ The framework follows this startup flow:
    violation is a startup-time configuration error. `getRegisteredAppResourceUris()` exposes the URIs for
    `ToolRegistry`'s cross-check
 6. Tools, prompts and resources are registered with the Spring AI MCP server (SSE, Streamable HTTP, Stateless HTTP, or
-   stdio transport)
+   stdio transport), or, with `spring.ai.mcp.server.protocol=MODERN`, with Spring AI's MCP 2026-07-28 ("modern")
+   server over HTTP or stdio (see "MCP 2026-07-28 protocol" below)
 
 **Runtime tool call flow:**
 `ToolSpecBuilder` → `ToolCallFilterChain` (ordered `ToolCallFilter` beans) → `RegisteredTool` (lowest precedence, makes
@@ -132,7 +133,53 @@ response into text or blob contents; the default decides by media type only)
 Tools, prompts and resources are all included in live reload. `ToolLiveReload` diffs each of the three against the
 refreshed OpenAPI specification and notifies connected clients via the matching `notify*ListChanged` call. Resources
 are diffed by URI, with static resources and resource templates diffed separately so that an operation switching
-between the two kinds is applied as a removal from one collection and an addition to the other.
+between the two kinds is applied as a removal from one collection and an addition to the other. For a `MODERN`
+server the diff is applied through the `ModernServerRegistrar` (implemented by `InMemoryModernServerRegistrar`), which
+removes and re-adds entries in Spring AI's in-memory repositories; the repositories broadcast list changes to
+`subscriptions/listen` clients themselves.
+
+### MCP 2026-07-28 protocol
+
+Spring AI 2.1 / MCP Java SDK 2.2 serve the 2026-07-28 revision ("modern": stateless, no `initialize` handshake,
+version and client info per request in `_meta`, `server/discover`) with a separate server and separate schema types
+(`io.modelcontextprotocol.modern.*`), activated by `protocol=MODERN`. A `MODERN` server rejects clients that start
+with `initialize`. The `com.infobip.openapi.mcp.modern` package adapts the framework to it: `ModernToolSpecBuilder`,
+`ModernPromptSpecBuilder` and `ModernResourceSpecBuilder` build `McpSyncTool`, `McpSyncPrompt` and
+`SyncResource(Template)Registration` beans (the lists Spring AI's in-memory repositories read). Each handler converts
+the request to the legacy schema type with Spring AI's `McpSchemaConverter`, runs the unchanged filter chain, and
+converts the result back; legacy `McpError`s are translated to modern `McpException`s. Requests carry their protocol
+version and client info in `McpRequestContext.ModernRequestInfo` (there is no server exchange); a tool call whose
+request has a progress token is answered with a streaming response, and progress notifications go to its
+`McpSyncNotifier`. `ModernProtocolCondition` / `NotModernProtocolCondition` select the bean sets (the old stdio beans
+must not activate under `MODERN`), and a `McpServerCustomizer<McpServer.Builder>` sets the OpenAPI-derived server
+info and instructions. The modern server's settings (`mcp-endpoint`, caching, keep-alive) come from Spring AI's
+`spring.ai.mcp.server.modern.*` properties; the auth filter URL patterns and `XForwardedHostCalculator` use its
+`mcp-endpoint`.
+
+**Dual-era serving (default for `STREAMABLE`/`STATELESS`):** `DualEraConfiguration` (gated by
+`DualEraProtocolCondition`; off with `infobip.openapi.mcp.modern-protocol.enabled=false`, bound by
+`ModernProtocolProperties`) builds its own 2026-07-28 `McpServer`, because Spring AI only builds one for
+`protocol=MODERN`. It mirrors Spring AI's `McpServerModernAutoConfiguration` (in-memory repositories, `McpChangeFeed`,
+HMAC request-state codec, `spring.ai.mcp.server.modern.*` settings) and serves it with a `WebMvcModernServerTransport`
+on the **legacy** endpoint (`spring.ai.mcp.server.streamable-http.mcp-endpoint`). Its `RouterFunction` is ordered
+ahead of Spring AI's legacy router and nested under a predicate from `ModernProtocolRequestMatcher`: a request goes to
+the 2026-07-28 server iff it has exactly one `MCP-Protocol-Version` header naming a non-legacy revision; everything
+else (no header, every `initialize`, legacy versions, GET/DELETE session traffic) falls through to Spring AI's legacy
+router. Routing is header-only on purpose, so a client that sends a legacy revision in the header can fall back to
+`initialize`. `-32022` (UnsupportedProtocolVersion) errors list only the 2026-07-28 revisions, matching
+`server/discover` (the MCP conformance suite requires that). The transport uses the `ServerHttpHeaderValidator` bean
+if there is one, otherwise none, like Spring AI's legacy transport on the same endpoint (the SDK default rejects any
+`Origin`). Live reload reaches the 2026-07-28 server through the `ModernServerRegistrar` bean this
+configuration defines. The transport is closed on `ContextClosedEvent`, not on `Lifecycle.stop()`, because a closed
+`WebMvcModernServerTransport` cannot be reopened and answers 503 (this matters for Spring's test context cache, which
+stops and restarts cached contexts). `SSE` and stdio stay legacy-only.
+
+**SSE is deprecated, but supported:** the project owner decided to keep the `SSE` protocol until Spring AI removes it
+(Spring AI marks its SSE classes `@Deprecated(since = "2.0.0", forRemoval = true)`). Do not remove SSE support or its
+tests before that. `SseProtocolDeprecationWarning` logs a startup warning for `protocol=SSE` (not with `stdio=true`).
+Usages of Spring AI's deprecated `McpServerSseProperties` carry `@SuppressWarnings("removal")` with a comment pointing
+here; when Spring AI removes SSE, delete the SSE beans, the SSE branches of `AuthConfiguration` and
+`XForwardedHostCalculator`, the `*SseTest` integration test classes and `application-test-sse.yml`.
 
 The shared downstream `RestClient` (built via `DownstreamApiRestClients`, `EncodingMode.NONE`) performs no URI encoding
 of its own, so every caller (`ToolHandler`, `PromptRegistry`, `ResourceHandler`) must pre-encode query/path parameter
@@ -237,6 +284,10 @@ constants and of the `_meta` maps emitted on tools, resources and resource conte
 - Test OpenAPI specs are in `src/test/resources/openapi/` (both modules)
 - Integration test profiles (`application-integration.yml`, `application-test-http.yml`, etc.) configure which transport
   and OpenAPI spec to use per test class
+- `ModernProtocol*IntegrationTest` classes cover `protocol=MODERN` with the SDK's modern client
+  (`io.modelcontextprotocol.modern.client.McpClient`); they extend `OpenApiTestBase` directly because
+  `IntegrationTestBase` is built around the legacy client. `DualEra*IntegrationTest` classes cover both eras on one
+  endpoint (legacy and modern clients, raw JSON-RPC posts to pin exact versions, routing edge cases)
 - `@DirtiesContext` is used on integration tests that reload tools to ensure a clean Spring context per test
 - Tests use given-when-then structure, and follow F.I.R.S.T. principles (fast, isolated, repeatable, self-validating,
   thorough)

@@ -17,6 +17,10 @@ import com.infobip.openapi.mcp.error.ErrorModelWriter;
 import com.infobip.openapi.mcp.infrastructure.metrics.MetricService;
 import com.infobip.openapi.mcp.infrastructure.metrics.MicrometerMetricService;
 import com.infobip.openapi.mcp.infrastructure.metrics.NoOpMetricService;
+import com.infobip.openapi.mcp.modern.InMemoryModernServerRegistrar;
+import com.infobip.openapi.mcp.modern.ModernPromptSpecBuilder;
+import com.infobip.openapi.mcp.modern.ModernResourceSpecBuilder;
+import com.infobip.openapi.mcp.modern.ModernToolSpecBuilder;
 import com.infobip.openapi.mcp.openapi.*;
 import com.infobip.openapi.mcp.openapi.filter.DiscriminatorFlattener;
 import com.infobip.openapi.mcp.openapi.filter.NullableTypeNormalizer;
@@ -46,17 +50,28 @@ import com.infobip.openapi.mcp.util.ToolSpecBuilder;
 import com.infobip.openapi.mcp.util.XForwardedForCalculator;
 import com.infobip.openapi.mcp.util.XForwardedHostCalculator;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.modelcontextprotocol.modern.server.feature.McpSyncPrompt;
+import io.modelcontextprotocol.modern.server.feature.McpSyncTool;
 import io.modelcontextprotocol.server.*;
 import io.swagger.v3.parser.OpenAPIV3Parser;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
+import org.springframework.ai.mcp.customizer.McpServerCustomizer;
+import org.springframework.ai.mcp.modern.InMemorySyncPromptRepository;
+import org.springframework.ai.mcp.modern.InMemorySyncResourceRepository;
+import org.springframework.ai.mcp.modern.InMemorySyncToolRepository;
+import org.springframework.ai.mcp.modern.SyncResourceRegistration;
+import org.springframework.ai.mcp.modern.SyncResourceTemplateRegistration;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerAutoConfiguration;
+import org.springframework.ai.mcp.server.common.autoconfigure.McpServerModernAutoConfiguration;
+import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerModernProperties;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerSseProperties;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.BeanCreationNotAllowedException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureBefore;
@@ -65,13 +80,14 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.Environment;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.ObjectMapper;
 
 @AutoConfiguration
-@AutoConfigureBefore(McpServerAutoConfiguration.class)
+@AutoConfigureBefore({McpServerAutoConfiguration.class, McpServerModernAutoConfiguration.class})
 @EnableConfigurationProperties(OpenApiMcpProperties.class)
 class OpenApiMcpConfiguration {
 
@@ -93,9 +109,23 @@ class OpenApiMcpConfiguration {
     }
 
     @Bean
+    @SuppressWarnings("removal") // Spring AI deprecated SSE for removal; supported until Spring AI removes it
     public XForwardedHostCalculator xForwardedHostCalculator(
-            Optional<McpServerStreamableHttpProperties> streamableProps, Optional<McpServerSseProperties> sseProps) {
-        return new XForwardedHostCalculator(streamableProps, sseProps);
+            Optional<McpServerStreamableHttpProperties> streamableProps,
+            Optional<McpServerSseProperties> sseProps,
+            Optional<McpServerModernProperties> modernProps) {
+        return new XForwardedHostCalculator(streamableProps, sseProps, modernProps);
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = McpServerProperties.CONFIG_PREFIX, name = "protocol", havingValue = "SSE")
+    @ConditionalOnProperty(
+            prefix = McpServerProperties.CONFIG_PREFIX,
+            name = "stdio",
+            havingValue = "false",
+            matchIfMissing = true)
+    SseProtocolDeprecationWarning sseProtocolDeprecationWarning() {
+        return new SseProtocolDeprecationWarning();
     }
 
     @Bean
@@ -276,9 +306,72 @@ class OpenApiMcpConfiguration {
 
     @Bean
     @ConditionalOnProperty(prefix = McpServerProperties.CONFIG_PREFIX, name = "stdio", havingValue = "true")
+    @Conditional(NotModernProtocolCondition.class)
     public List<McpServerFeatures.SyncToolSpecification> toolSpecificationsStdio(
             ToolRegistry toolRegistry, ToolSpecBuilder toolSpecBuilder) {
         return registerTools(toolRegistry, toolSpecBuilder);
+    }
+
+    @Bean
+    @Conditional(ModernProtocolCondition.class)
+    public ModernToolSpecBuilder modernToolSpecBuilder(
+            List<ToolCallFilter> filters, McpRequestContextFactory contextFactory, OpenApiMcpProperties properties) {
+        return new ModernToolSpecBuilder(filters, contextFactory, properties.progressNotificationsEnabled());
+    }
+
+    @Bean
+    @Conditional(ModernProtocolCondition.class)
+    public ModernPromptSpecBuilder modernPromptSpecBuilder(
+            List<PromptCallFilter> filters, McpRequestContextFactory contextFactory) {
+        return new ModernPromptSpecBuilder(filters, contextFactory);
+    }
+
+    @Bean
+    @Conditional(ModernProtocolCondition.class)
+    public ModernResourceSpecBuilder modernResourceSpecBuilder(
+            List<ResourceCallFilter> filters, McpRequestContextFactory contextFactory) {
+        return new ModernResourceSpecBuilder(filters, contextFactory);
+    }
+
+    /**
+     * Tools served over the MCP 2026-07-28 protocol, read by Spring AI's in-memory tool repository.
+     */
+    @Bean
+    @Conditional(ModernProtocolCondition.class)
+    public List<McpSyncTool> modernToolSpecifications(
+            ToolRegistry toolRegistry, ModernToolSpecBuilder modernToolSpecBuilder) {
+        return toolRegistry.getTools().stream()
+                .map(modernToolSpecBuilder::buildSyncTool)
+                .toList();
+    }
+
+    @Bean
+    @Conditional(ModernProtocolCondition.class)
+    public List<McpSyncPrompt> modernPromptSpecifications(
+            PromptRegistry promptRegistry, ModernPromptSpecBuilder modernPromptSpecBuilder) {
+        return promptRegistry.getPrompts().stream()
+                .map(modernPromptSpecBuilder::buildSyncPrompt)
+                .toList();
+    }
+
+    @Bean
+    @Conditional(ModernProtocolCondition.class)
+    public List<SyncResourceRegistration> modernResourceSpecifications(
+            ResourceRegistry resourceRegistry, ModernResourceSpecBuilder modernResourceSpecBuilder) {
+        return resourceRegistry.getResources().stream()
+                .filter(registeredResource -> !registeredResource.isTemplate())
+                .map(modernResourceSpecBuilder::buildSyncResource)
+                .toList();
+    }
+
+    @Bean
+    @Conditional(ModernProtocolCondition.class)
+    public List<SyncResourceTemplateRegistration> modernResourceTemplateSpecifications(
+            ResourceRegistry resourceRegistry, ModernResourceSpecBuilder modernResourceSpecBuilder) {
+        return resourceRegistry.getResources().stream()
+                .filter(RegisteredResource::isTemplate)
+                .map(modernResourceSpecBuilder::buildSyncResourceTemplate)
+                .toList();
     }
 
     @Bean
@@ -362,6 +455,21 @@ class OpenApiMcpConfiguration {
         return new OpenApiBasedMcpServerPropertiesCustomizer(properties.orElse(null), metaData);
     }
 
+    /**
+     * Sets the server name, version and instructions derived from the OpenAPI specification on the
+     * MCP 2026-07-28 server, which reports them in {@code server/discover} and in the {@code _meta} of
+     * every result.
+     */
+    @Bean
+    @Conditional(ModernProtocolCondition.class)
+    public McpServerCustomizer<io.modelcontextprotocol.modern.server.McpServer.Builder>
+            openApiBasedModernServerCustomizer(McpServerMetaData metaData) {
+        return builder -> builder.serverInfo(io.modelcontextprotocol.modern.McpSchema.Implementation.builder(
+                                metaData.getName(), metaData.getVersion())
+                        .build())
+                .instructions(metaData.getInstructions());
+    }
+
     @Bean
     public ToolSpecBuilder toolSpecBuilder(List<ToolCallFilter> filters, McpRequestContextFactory contextFactory) {
         return new ToolSpecBuilder(filters, contextFactory);
@@ -423,6 +531,7 @@ class OpenApiMcpConfiguration {
 
     @Bean
     @ConditionalOnProperty(prefix = McpServerProperties.CONFIG_PREFIX, name = "stdio", havingValue = "true")
+    @Conditional(NotModernProtocolCondition.class)
     public List<McpServerFeatures.SyncPromptSpecification> promptSpecificationsStdio(
             PromptRegistry promptRegistry, PromptSpecBuilder promptSpecBuilder) {
         return registerPrompts(promptRegistry, promptSpecBuilder);
@@ -498,6 +607,7 @@ class OpenApiMcpConfiguration {
 
     @Bean
     @ConditionalOnProperty(prefix = McpServerProperties.CONFIG_PREFIX, name = "stdio", havingValue = "true")
+    @Conditional(NotModernProtocolCondition.class)
     public List<McpServerFeatures.SyncResourceSpecification> resourceSpecificationsStdio(
             ResourceRegistry resourceRegistry, ResourceSpecBuilder resourceSpecBuilder) {
         return registerResources(resourceRegistry, resourceSpecBuilder);
@@ -541,6 +651,7 @@ class OpenApiMcpConfiguration {
 
     @Bean
     @ConditionalOnProperty(prefix = McpServerProperties.CONFIG_PREFIX, name = "stdio", havingValue = "true")
+    @Conditional(NotModernProtocolCondition.class)
     public List<McpServerFeatures.SyncResourceTemplateSpecification> resourceTemplateSpecificationsStdio(
             ResourceRegistry resourceRegistry, ResourceSpecBuilder resourceSpecBuilder) {
         return registerResourceTemplates(resourceRegistry, resourceSpecBuilder);
@@ -558,11 +669,35 @@ class OpenApiMcpConfiguration {
         return registerStatelessResourceTemplates(resourceRegistry, resourceSpecBuilder);
     }
 
+    /**
+     * Applies live reload changes to Spring AI's in-memory repositories of the MCP 2026-07-28 server. The
+     * repositories are resolved when the bean is created rather than with a bean condition, because this
+     * configuration runs before Spring AI's, which defines them.
+     */
+    @Bean
+    @Conditional(ModernProtocolCondition.class)
+    public ModernServerRegistrar modernServerRegistrar(
+            ObjectProvider<InMemorySyncToolRepository> toolRepository,
+            ObjectProvider<InMemorySyncPromptRepository> promptRepository,
+            ObjectProvider<InMemorySyncResourceRepository> resourceRepository,
+            ModernToolSpecBuilder modernToolSpecBuilder,
+            ModernPromptSpecBuilder modernPromptSpecBuilder,
+            ModernResourceSpecBuilder modernResourceSpecBuilder) {
+        return new InMemoryModernServerRegistrar(
+                toolRepository.getIfAvailable(),
+                promptRepository.getIfAvailable(),
+                resourceRepository.getIfAvailable(),
+                modernToolSpecBuilder,
+                modernPromptSpecBuilder,
+                modernResourceSpecBuilder);
+    }
+
     @Bean
     @ConditionalOnProperty(prefix = OpenApiMcpProperties.LiveReload.PREFIX, name = "enabled", havingValue = "true")
     public ToolLiveReload openApiLiveReload(
             Optional<McpSyncServer> mcpSyncServer,
             Optional<McpStatelessSyncServer> mcpStatelessSyncServer,
+            Optional<ModernServerRegistrar> modernServerRegistrar,
             Optional<ScopeDiscoveryService> scopeDiscoveryService,
             OpenApiRegistry openApiRegistry,
             ToolRegistry toolRegistry,
@@ -577,6 +712,7 @@ class OpenApiMcpConfiguration {
         return new ToolLiveReload(
                 mcpSyncServer,
                 mcpStatelessSyncServer,
+                modernServerRegistrar,
                 scopeDiscoveryService,
                 openApiRegistry,
                 toolRegistry,

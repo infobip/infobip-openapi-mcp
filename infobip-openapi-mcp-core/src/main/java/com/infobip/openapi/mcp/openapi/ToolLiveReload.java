@@ -106,6 +106,7 @@ public class ToolLiveReload {
 
     private final Optional<McpSyncServer> mcpSyncServer;
     private final Optional<McpStatelessSyncServer> mcpStatelessSyncServer;
+    private final Optional<ModernServerRegistrar> modernServerRegistrar;
     private final Optional<ScopeDiscoveryService> scopeDiscoveryService;
     private final OpenApiRegistry openApiRegistry;
     private final ToolRegistry toolRegistry;
@@ -134,8 +135,45 @@ public class ToolLiveReload {
             OpenApiMcpProperties properties,
             MetricService metricService,
             McpServerMetaData mcpServerMetaData) {
+        this(
+                mcpSyncServer,
+                mcpStatelessSyncServer,
+                Optional.empty(),
+                scopeDiscoveryService,
+                openApiRegistry,
+                toolRegistry,
+                toolSpecBuilder,
+                promptRegistry,
+                promptSpecBuilder,
+                resourceRegistry,
+                resourceSpecBuilder,
+                properties,
+                metricService,
+                mcpServerMetaData);
+    }
+
+    /**
+     * @param modernServerRegistrar applies the changes to the server of the MCP 2026-07-28 protocol, present
+     *                              when that server serves MCP
+     */
+    public ToolLiveReload(
+            Optional<McpSyncServer> mcpSyncServer,
+            Optional<McpStatelessSyncServer> mcpStatelessSyncServer,
+            Optional<ModernServerRegistrar> modernServerRegistrar,
+            Optional<ScopeDiscoveryService> scopeDiscoveryService,
+            OpenApiRegistry openApiRegistry,
+            ToolRegistry toolRegistry,
+            ToolSpecBuilder toolSpecBuilder,
+            PromptRegistry promptRegistry,
+            PromptSpecBuilder promptSpecBuilder,
+            ResourceRegistry resourceRegistry,
+            ResourceSpecBuilder resourceSpecBuilder,
+            OpenApiMcpProperties properties,
+            MetricService metricService,
+            McpServerMetaData mcpServerMetaData) {
         this.mcpSyncServer = mcpSyncServer;
         this.mcpStatelessSyncServer = mcpStatelessSyncServer;
+        this.modernServerRegistrar = modernServerRegistrar;
         this.scopeDiscoveryService = scopeDiscoveryService;
         this.openApiRegistry = openApiRegistry;
         this.toolRegistry = toolRegistry;
@@ -327,6 +365,24 @@ public class ToolLiveReload {
         }
         mcpSyncServer.ifPresent(ignored -> registerStatefulResources(diffs));
         mcpStatelessSyncServer.ifPresent(ignored -> registerStatelessResources(diffs));
+        modernServerRegistrar.ifPresent(registrar -> {
+            diffs.staticResources().deleted().forEach(resource -> {
+                logResourceDeletion(resource);
+                registrar.removeResource(resource);
+            });
+            diffs.templates().deleted().forEach(resource -> {
+                logResourceDeletion(resource);
+                registrar.removeResource(resource);
+            });
+            diffs.staticResources().addedOrChanged().forEach(resource -> {
+                logResourceAdditionOrChange(resource, diffs.staticResources().currentResourceMap());
+                registrar.putResource(resource);
+            });
+            diffs.templates().addedOrChanged().forEach(resource -> {
+                logResourceAdditionOrChange(resource, diffs.templates().currentResourceMap());
+                registrar.putResource(resource);
+            });
+        });
         mcpSyncServer.ifPresent(McpSyncServer::notifyResourcesListChanged);
         return true;
     }
@@ -395,6 +451,16 @@ public class ToolLiveReload {
                 ignored -> registerStatefulTools(diff.addedOrChanged(), diff.deleted(), diff.currentToolMap()));
         mcpStatelessSyncServer.ifPresent(
                 ignored -> registerStatelessTools(diff.addedOrChanged(), diff.deleted(), diff.currentToolMap()));
+        modernServerRegistrar.ifPresent(registrar -> {
+            diff.deleted().forEach(deletedTool -> {
+                logToolDeletion(deletedTool);
+                registrar.removeTool(deletedTool);
+            });
+            diff.addedOrChanged().forEach(changedTool -> {
+                logToolAdditionOrChange(changedTool, diff.currentToolMap());
+                registrar.putTool(changedTool);
+            });
+        });
         return true;
     }
 
@@ -406,6 +472,17 @@ public class ToolLiveReload {
                 ignored -> registerStatefulPrompts(diff.addedOrChanged(), diff.deleted(), diff.currentPromptMap()));
         mcpStatelessSyncServer.ifPresent(
                 ignored -> registerStatelessPrompts(diff.addedOrChanged(), diff.deleted(), diff.currentPromptMap()));
+        modernServerRegistrar.ifPresent(registrar -> {
+            diff.deleted().forEach(p -> {
+                LOGGER.info("Removing prompt {} from MCP server.", p.prompt().name());
+                registrar.removePrompt(p);
+            });
+            diff.addedOrChanged().forEach(p -> {
+                var action = diff.currentPromptMap().containsKey(p.prompt().name()) ? "Updating" : "Adding";
+                LOGGER.info("{} prompt {} in MCP server.", action, p.prompt().name());
+                registrar.putPrompt(p);
+            });
+        });
         mcpSyncServer.ifPresent(McpSyncServer::notifyPromptsListChanged);
         return true;
     }

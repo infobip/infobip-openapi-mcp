@@ -67,8 +67,8 @@ There are more technical features that enable customizing various behaviors, lik
 
 ### Prerequisites
 
-OpenAPI MCP framework requires Java version 21 of newer, and is based on [Spring Boot][4] `4.1.x` and [Spring AI][3]
-`2.0.x`.
+OpenAPI MCP framework requires Java version 21 of newer, and is based on [Spring Boot][4] `4.2.x` and [Spring AI][3]
+`2.1.x`.
 
 ### Installation
 
@@ -116,6 +116,61 @@ spring:
       server:
         protocol: STATELESS
 ```
+
+### MCP protocol revisions
+
+MCP has two eras of protocol revisions:
+
+- Revisions up to [`2025-11-25`][25] start with an `initialize` handshake, which negotiates the revision for the rest
+  of the session. Every MCP client speaks them.
+- The [`2026-07-28`][26] revision makes MCP stateless: there is no handshake, and every request carries its protocol
+  version and client information. Clients such as Claude Code switch to it when a server supports it.
+
+The `STREAMABLE` and `STATELESS` protocols serve **both eras on the same endpoint** by default. Each request is
+routed by its `MCP-Protocol-Version` HTTP header: a request that names `2026-07-28` (or a later revision) is served
+over the `2026-07-28` revision; every other request, including every `initialize` handshake, is served exactly as
+before. A client that supports both eras can therefore probe the server with a `2026-07-28` request and fall back to
+the `initialize` handshake, while older clients keep working unchanged. To serve only the earlier revisions, turn the
+`2026-07-28` revision off:
+
+```yaml
+infobip:
+  openapi:
+    mcp:
+      modern-protocol:
+        enabled: false
+```
+
+The `SSE` protocol and the stdio transport serve only the earlier revisions.
+
+> [!WARNING]
+> The `SSE` protocol is deprecated. The MCP specification deprecated the HTTP+SSE transport in revision `2025-03-26`,
+> and Spring AI deprecated its support for removal. The framework keeps supporting it, and logs a warning at startup,
+> until Spring AI removes it. Migrate to the `STREAMABLE` or `STATELESS` protocol, which also serve clients of the
+> `2026-07-28` revision.
+
+To serve only the `2026-07-28` revision, over HTTP or, together with `stdio: on`, over stdio, set the protocol to
+`MODERN`:
+
+```yaml
+spring:
+  ai:
+    mcp:
+      server:
+        protocol: MODERN
+```
+
+> [!WARNING]
+> A `MODERN` server answers only clients that speak the `2026-07-28` revision. Clients that start with an
+> `initialize` handshake, which many clients still do, cannot connect to it.
+
+Settings of the `2026-07-28` revision, such as caching and keep-alive, are configured with Spring AI's
+`spring.ai.mcp.server.modern.*` properties. When both eras share an endpoint, the endpoint is
+`spring.ai.mcp.server.streamable-http.mcp-endpoint`; a `MODERN` server uses
+`spring.ai.mcp.server.modern.mcp-endpoint` (`/mcp` by default). Tool call filters, prompt call filters, resource call
+filters, API request enrichers, authentication, progress notifications, live reload and MCP Apps work the same in
+both eras. Over the `2026-07-28` revision, progress notifications are sent on the response stream of a tool call
+whose request carries a progress token.
 
 ## Configuration
 
@@ -752,6 +807,7 @@ kept as a fallback for clients without MCP Apps support.
 | `infobip.openapi.mcp.tools.annotations.<tool-name>.idempotent-hint`                | Override `idempotentHint` annotation for a specific tool.                                                                                                                                                                                                                                                                                                                                                  | Inferred from HTTP method      |
 | `infobip.openapi.mcp.tools.annotations.<tool-name>.open-world-hint`                | Override `openWorldHint` annotation for a specific tool.                                                                                                                                                                                                                                                                                                                                                   | `true`                         |
 | `infobip.openapi.mcp.resources.uri-scheme`                                        | The URI scheme used when building `uri`/`uriTemplate` values for OpenAPI operations marked with `x-mcp-resource: true`.                                                                                                                                                                                                                                                                                     | `api`                          |
+| `infobip.openapi.mcp.modern-protocol.enabled`                                      | Whether a server whose `spring.ai.mcp.server.protocol` is `STREAMABLE` or `STATELESS` also serves the MCP `2026-07-28` protocol revision on the same endpoint. Requests whose `MCP-Protocol-Version` header names `2026-07-28` or a later revision are served over that revision; all other requests, including every `initialize` handshake, are served as before. Has no effect on `SSE`, `MODERN` and stdio servers.                     | `true`                         |
 | `infobip.openapi.mcp.live-reload.enabled`                                          | Whether tool reload is enabled. When enabled, the framework periodically fetches the OpenAPI specification and updates registered MCP tools if changes are detected. Requires `@EnableScheduling` on your application.                                                                                                                                                                                     | `false`                        |
 | `infobip.openapi.mcp.live-reload.cron-expression`                                  | Cron expression for scheduling OpenAPI specification reload attempts. Uses Spring's cron format (6 fields: second, minute, hour, day-of-month, month, day-of-week). Requires `@EnableScheduling` on your application.                                                                                                                                                                                      | `0 */10 * * * *`               |
 | `infobip.openapi.mcp.live-reload.max-retries`                                      | Maximum number of reload attempts per scheduled execution. The loop terminates early on the first successful reload. Retries only occur on failure, using exponential backoff.                                                                                                                                                                                                                             | `3`                            |
@@ -781,10 +837,10 @@ The framework requires java versions 21 or newer and is compatible with followin
 
 | Dependency       | Version |
 |------------------|---------|
-| Spring Framework | 7.0.x   |
-| Spring Boot      | 4.1.x   |
-| Spring AI        | 2.0.x   |
-| MCP Java SDK     | 2.0.x   |
+| Spring Framework | 7.1.x   |
+| Spring Boot      | 4.2.x   |
+| Spring AI        | 2.1.x   |
+| MCP Java SDK     | 2.2.x   |
 
 For the complete list of dependencies you can consult the `pom.xml` files.
 
@@ -846,3 +902,7 @@ This project is licensed under the [MIT License](LICENSE).
 [23]: https://modelcontextprotocol.io/extensions/client-matrix "MCP Apps client support matrix"
 
 [24]: https://github.com/modelcontextprotocol/java-sdk/issues/999 "MCP Java SDK issue #999 — extension capability support"
+
+[25]: https://modelcontextprotocol.io/specification/2025-11-25 "MCP specification revision 2025-11-25"
+
+[26]: https://modelcontextprotocol.io/specification/2026-07-28 "MCP specification revision 2026-07-28"

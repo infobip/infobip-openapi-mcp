@@ -16,7 +16,8 @@ class SseProtocolToolRegistrationTest extends OpenApiTestBase {
 
     @Test
     void shouldRegisterToolsCorrectlyForSseProtocol() {
-        // then - verify the correct bean type is registered
+        // then - verify the correct bean type is registered, and the deprecation of SSE is reported at startup
+        then(applicationContext.containsBean("sseProtocolDeprecationWarning")).isTrue();
         then(applicationContext.containsBean("toolSpecificationsSSE")).isTrue();
         then(applicationContext.containsBean("toolSpecificationsStreamable")).isFalse();
         then(applicationContext.containsBean("toolSpecificationsStateless")).isFalse();
