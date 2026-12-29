@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     every other request is served as before. This is enabled by default and can be turned off with
     `infobip.openapi.mcp.modern-protocol.enabled: false`. The `SSE` protocol and the stdio transport keep serving only
     the earlier revisions.
+  - Tools, prompts and resources defined in code, with Spring AI's `@McpTool`, `@McpPrompt` and `@McpResource`
+    annotations or as `ToolCallback` beans, are served in both eras.
   - Setting `spring.ai.mcp.server.protocol=MODERN` serves only the `2026-07-28` revision, over HTTP or stdio. A
     `MODERN` server answers only clients that speak that revision.
   - `ToolCallFilter`, `PromptCallFilter`, `ResourceCallFilter` and `ApiRequestEnricher` implementations,

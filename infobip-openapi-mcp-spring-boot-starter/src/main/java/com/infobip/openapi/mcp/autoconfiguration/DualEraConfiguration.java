@@ -24,6 +24,8 @@ import io.modelcontextprotocol.modern.McpSchema;
 import io.modelcontextprotocol.modern.server.HmacRequestStateCodec;
 import io.modelcontextprotocol.modern.server.McpServer;
 import io.modelcontextprotocol.modern.server.feature.McpChangeFeed;
+import io.modelcontextprotocol.modern.server.feature.McpSyncPrompt;
+import io.modelcontextprotocol.modern.server.feature.McpSyncTool;
 import io.modelcontextprotocol.modern.server.feature.PromptsFeature;
 import io.modelcontextprotocol.modern.server.feature.ResourcesFeature;
 import io.modelcontextprotocol.modern.server.feature.ToolsFeature;
@@ -37,8 +39,14 @@ import org.springframework.ai.mcp.customizer.McpServerCustomizer;
 import org.springframework.ai.mcp.modern.InMemorySyncPromptRepository;
 import org.springframework.ai.mcp.modern.InMemorySyncResourceRepository;
 import org.springframework.ai.mcp.modern.InMemorySyncToolRepository;
+import org.springframework.ai.mcp.modern.SyncResourceRegistration;
+import org.springframework.ai.mcp.modern.SyncResourceTemplateRegistration;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerAutoConfiguration;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerStatelessAutoConfiguration;
+import org.springframework.ai.mcp.server.common.autoconfigure.ModernToolCallbackConverterAutoConfiguration;
+import org.springframework.ai.mcp.server.common.autoconfigure.StatelessToolCallbackConverterAutoConfiguration;
+import org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerProperties;
+import org.springframework.ai.mcp.server.common.autoconfigure.annotations.ModernServerSpecificationFactoryAutoConfiguration;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerModernProperties;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
@@ -47,11 +55,13 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -114,12 +124,14 @@ class DualEraConfiguration {
     InMemorySyncToolRepository dualEraModernToolRepository(
             ToolRegistry toolRegistry,
             ModernToolSpecBuilder dualEraModernToolSpecBuilder,
+            ObjectProvider<List<McpSyncTool>> codeDefinedTools,
             McpChangeFeed dualEraModernChangeFeed,
             McpServerModernProperties modernProperties) {
         return InMemorySyncToolRepository.builder()
                 .tools(toolRegistry.getTools().stream()
                         .map(dualEraModernToolSpecBuilder::buildSyncTool)
                         .toList())
+                .tools(codeDefinedTools.stream().flatMap(List::stream).toList())
                 .changeBroadcaster(dualEraModernChangeFeed)
                 .pageSize(modernProperties.getPageSize())
                 .build();
@@ -129,13 +141,17 @@ class DualEraConfiguration {
     InMemorySyncPromptRepository dualEraModernPromptRepository(
             PromptRegistry promptRegistry,
             ModernPromptSpecBuilder dualEraModernPromptSpecBuilder,
+            ObjectProvider<List<McpSyncPrompt>> codeDefinedPrompts,
             McpChangeFeed dualEraModernChangeFeed,
+            McpServerProperties serverProperties,
             McpServerModernProperties modernProperties) {
         return InMemorySyncPromptRepository.builder()
                 .prompts(promptRegistry.getPrompts().stream()
                         .map(dualEraModernPromptSpecBuilder::buildSyncPrompt)
                         .toList())
+                .prompts(codeDefinedPrompts.stream().flatMap(List::stream).toList())
                 .changeBroadcaster(dualEraModernChangeFeed)
+                .completionSupported(serverProperties.getCapabilities().isCompletion())
                 .pageSize(modernProperties.getPageSize())
                 .build();
     }
@@ -144,7 +160,10 @@ class DualEraConfiguration {
     InMemorySyncResourceRepository dualEraModernResourceRepository(
             ResourceRegistry resourceRegistry,
             ModernResourceSpecBuilder dualEraModernResourceSpecBuilder,
+            ObjectProvider<List<SyncResourceRegistration>> codeDefinedResources,
+            ObjectProvider<List<SyncResourceTemplateRegistration>> codeDefinedResourceTemplates,
             McpChangeFeed dualEraModernChangeFeed,
+            McpServerProperties serverProperties,
             McpServerModernProperties modernProperties) {
         var resources = resourceRegistry.getResources();
         return InMemorySyncResourceRepository.builder()
@@ -152,12 +171,17 @@ class DualEraConfiguration {
                         .filter(resource -> !resource.isTemplate())
                         .map(dualEraModernResourceSpecBuilder::buildSyncResource)
                         .toList())
+                .resources(codeDefinedResources.stream().flatMap(List::stream).toList())
                 .resourceTemplates(resources.stream()
                         .filter(RegisteredResource::isTemplate)
                         .map(dualEraModernResourceSpecBuilder::buildSyncResourceTemplate)
                         .toList())
+                .resourceTemplates(codeDefinedResourceTemplates.stream()
+                        .flatMap(List::stream)
+                        .toList())
                 .changeBroadcaster(dualEraModernChangeFeed)
                 .subscribeSupported(modernProperties.isResourceSubscribe())
+                .completionSupported(serverProperties.getCapabilities().isCompletion())
                 .pageSize(modernProperties.getPageSize())
                 .build();
     }
@@ -290,6 +314,29 @@ class DualEraConfiguration {
             WebMvcModernServerTransport dualEraModernServerTransport) {
         return event -> dualEraModernServerTransport.closeGracefully().block();
     }
+
+    /**
+     * Adds the tools, prompts and resources defined in code with {@code @McpTool}, {@code @McpPrompt} and
+     * {@code @McpResource}. Spring AI adds them only to its own servers.
+     */
+    @Configuration(proxyBeanMethods = false)
+    @Conditional(DualEraProtocolCondition.class)
+    @ConditionalOnProperty(
+            prefix = McpServerAnnotationScannerProperties.CONFIG_PREFIX,
+            name = "enabled",
+            havingValue = "true",
+            matchIfMissing = true)
+    static class AnnotatedFeatures extends ModernServerSpecificationFactoryAutoConfiguration {}
+
+    /**
+     * Adds the tools defined in code as {@code ToolCallback} beans. Spring AI adds them only to its own servers.
+     */
+    @Configuration(proxyBeanMethods = false)
+    @Conditional({
+        DualEraProtocolCondition.class,
+        StatelessToolCallbackConverterAutoConfiguration.ToolCallbackConverterCondition.class
+    })
+    static class ToolCallbacks extends ModernToolCallbackConverterAutoConfiguration {}
 
     private static McpJsonMapper mcpJsonMapper(ObjectProvider<JsonMapper> jsonMapper) {
         var mapper = jsonMapper.getIfAvailable();

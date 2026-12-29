@@ -141,6 +141,11 @@ infobip:
         enabled: false
 ```
 
+Tools, prompts and resources that your application defines in code, with Spring AI's `@McpTool`, `@McpPrompt` and
+`@McpResource` annotations or as `ToolCallback` beans, are served in both eras. Tools registered as
+`SyncToolSpecification` beans are served only to clients of the earlier revisions; define them as a
+`List<McpSyncTool>` bean as well to serve them over the `2026-07-28` revision.
+
 The `SSE` protocol and the stdio transport serve only the earlier revisions.
 
 > [!WARNING]

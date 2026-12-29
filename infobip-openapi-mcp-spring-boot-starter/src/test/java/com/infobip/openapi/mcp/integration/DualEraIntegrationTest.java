@@ -27,6 +27,13 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.ai.mcp.annotation.McpPrompt;
+import org.springframework.ai.mcp.annotation.McpResource;
+import org.springframework.ai.mcp.annotation.McpTool;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.function.FunctionToolCallback;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -75,6 +82,31 @@ class DualEraIntegrationTest {
     @ActiveProfiles("integration")
     @TestPropertySource(
             properties = {
+                "spring.ai.mcp.server.protocol = stateless",
+                "spring.ai.mcp.server.capabilities.completion = false"
+            })
+    class CompletionDisabledTest extends OpenApiTestBase {
+
+        @Test
+        void shouldNotAdvertiseCompletionsToClientOfModernRevision() {
+            // Given
+            var transport = HttpClientMcpTransport.builder("http://localhost:" + port + "/mcp")
+                    .build();
+            var client =
+                    McpClient.sync(transport).callTimeout(Duration.ofSeconds(5)).build();
+
+            // When
+            var discoverResult = client.discover();
+
+            // Then
+            then(discoverResult.capabilities().completions()).isNull();
+        }
+    }
+
+    @Nested
+    @ActiveProfiles("integration")
+    @TestPropertySource(
+            properties = {
                 "spring.ai.mcp.server.protocol = streamable",
                 "infobip.openapi.mcp.modern-protocol.enabled = false"
             })
@@ -101,6 +133,35 @@ class DualEraIntegrationTest {
     static final Map<String, String> MODERN_TOOLS_LIST_HEADERS =
             Map.of("MCP-Protocol-Version", "2026-07-28", "Mcp-Method", "tools/list");
 
+    /**
+     * Tools, a prompt and a resource that an application defines in code, next to the OpenAPI specification.
+     */
+    static class CodeDefinedFeatures {
+
+        @McpTool(name = "annotated_tool", description = "Tool defined with an annotation")
+        public String annotatedTool() {
+            return "Hello from code";
+        }
+
+        @Bean
+        ToolCallback callbackTool() {
+            return FunctionToolCallback.builder("callback_tool", () -> "Hello from code")
+                    .description("Tool defined as a ToolCallback bean")
+                    .build();
+        }
+
+        @McpPrompt(name = "annotated_prompt", description = "Prompt defined with an annotation")
+        public String annotatedPrompt() {
+            return "Hello from code";
+        }
+
+        @McpResource(uri = "test://annotated", name = "annotated_resource")
+        public String annotatedResource() {
+            return "Hello from code";
+        }
+    }
+
+    @Import(CodeDefinedFeatures.class)
     abstract static class DualEraTestBase extends OpenApiTestBase {
 
         @DynamicPropertySource
@@ -140,7 +201,9 @@ class DualEraIntegrationTest {
 
                 // Then
                 then(initializeResult.protocolVersion()).isEqualTo("2025-11-25");
-                then(tools).extracting(McpSchema.Tool::name).containsExactly("get_messages");
+                then(tools)
+                        .extracting(McpSchema.Tool::name)
+                        .containsExactlyInAnyOrder("get_messages", "annotated_tool", "callback_tool");
                 then(result.isError()).isFalse();
             }
         }
@@ -157,13 +220,25 @@ class DualEraIntegrationTest {
             var discoverResult = client.discover();
             var tools = client.tools().list().tools();
             var result = client.tool("get_messages").call();
+            var annotatedToolResult = client.tool("annotated_tool").call();
+            var callbackToolResult = client.tool("callback_tool").call();
+            var prompts = client.prompts().list().prompts();
+            var resources = client.resources().list().resources();
 
             // Then
             then(discoverResult.supportedVersions()).containsExactly("2026-07-28");
             then(tools)
                     .extracting(io.modelcontextprotocol.modern.McpSchema.Tool::name)
-                    .containsExactly("get_messages");
+                    .containsExactlyInAnyOrder("get_messages", "annotated_tool", "callback_tool");
             then(result.isError()).isFalse();
+            then(annotatedToolResult.isError()).isFalse();
+            then(callbackToolResult.isError()).isFalse();
+            then(prompts)
+                    .extracting(io.modelcontextprotocol.modern.McpSchema.Prompt::name)
+                    .containsExactly("annotated_prompt");
+            then(resources)
+                    .extracting(io.modelcontextprotocol.modern.McpSchema.Resource::name)
+                    .containsExactly("annotated_resource");
         }
 
         @ParameterizedTest
@@ -289,7 +364,7 @@ class DualEraIntegrationTest {
     }
 
     static HttpResponse<String> postToMcpEndpoint(int port, String body, Map<String, String> headers) throws Exception {
-        var headerArguments = new ArrayList<String>(
+        var headerArguments = new ArrayList<>(
                 List.of("Content-Type", "application/json", "Accept", "application/json, text/event-stream"));
         headers.forEach((name, value) -> {
             headerArguments.add(name);
