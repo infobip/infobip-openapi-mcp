@@ -333,9 +333,6 @@ class OpenApiMcpConfiguration {
         return new ModernResourceSpecBuilder(filters, contextFactory);
     }
 
-    /**
-     * Tools served over the MCP 2026-07-28 protocol, read by Spring AI's in-memory tool repository.
-     */
     @Bean
     @Conditional(ModernProtocolCondition.class)
     public List<McpSyncTool> modernToolSpecifications(

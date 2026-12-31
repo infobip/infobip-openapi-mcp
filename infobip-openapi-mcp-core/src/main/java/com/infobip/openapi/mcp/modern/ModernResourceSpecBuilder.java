@@ -13,11 +13,6 @@ import org.springframework.ai.mcp.modern.McpSchemaConverter;
 import org.springframework.ai.mcp.modern.SyncResourceRegistration;
 import org.springframework.ai.mcp.modern.SyncResourceTemplateRegistration;
 
-/**
- * Builds the resources and resource templates of an MCP 2026-07-28 server from
- * {@link RegisteredResource} instances. Each read runs through the same {@link ResourceCallFilter}
- * chain as on the other protocols.
- */
 public class ModernResourceSpecBuilder {
 
     private final List<ResourceCallFilter> filters;

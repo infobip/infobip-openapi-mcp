@@ -10,10 +10,6 @@ import io.modelcontextprotocol.modern.server.feature.McpSyncPrompt;
 import java.util.List;
 import org.springframework.ai.mcp.modern.McpSchemaConverter;
 
-/**
- * Builds the prompts of an MCP 2026-07-28 server from {@link RegisteredPrompt} instances. Each
- * request runs through the same {@link PromptCallFilter} chain as on the other protocols.
- */
 public class ModernPromptSpecBuilder {
 
     private final List<PromptCallFilter> filters;

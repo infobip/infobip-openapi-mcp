@@ -14,14 +14,6 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.modern.McpSchemaConverter;
 
-/**
- * Builds the tools of an MCP 2026-07-28 server from {@link RegisteredTool} instances.
- * <p>
- * Each call runs through the same {@link ToolCallFilter} chain as on the other protocols. A call
- * whose request carries a progress token is answered with a response stream, on which the
- * framework sends progress notifications while the API call is in flight, when progress
- * notifications are enabled. Any other call is answered with a single result.
- */
 public class ModernToolSpecBuilder {
 
     private final List<ToolCallFilter> filters;
