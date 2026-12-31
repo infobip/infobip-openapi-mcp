@@ -15,6 +15,7 @@ import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServ
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletRequest;
 
+@SuppressWarnings("removal") // Spring AI deprecated SSE for removal; supported until Spring AI removes it
 class XForwardedHostCalculatorTest {
 
     public static Stream<Arguments> testDataWithoutHeaders() {

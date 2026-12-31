@@ -42,6 +42,9 @@ public record OAuthProperties(
         if (readTimeout == null) {
             readTimeout = DEFAULT_TIMEOUT;
         }
+        if (wwwAuthenticate == null) {
+            wwwAuthenticate = new WwwAuthenticateProperties(null, false);
+        }
     }
 
     /**

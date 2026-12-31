@@ -101,6 +101,7 @@ abstract class IntegrationTestBase extends AuthenticationTestBase {
                         HttpClientSseClientTransport.builder(rootUrl)
                                 .requestBuilder(requestBuilder)
                                 .build();
+                    case MODERN -> throw new IllegalStateException("MODERN protocol uses its own test base");
                 };
 
         return McpClient.sync(transport)

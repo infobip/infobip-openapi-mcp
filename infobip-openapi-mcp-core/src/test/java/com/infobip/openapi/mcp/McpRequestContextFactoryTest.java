@@ -628,6 +628,69 @@ class McpRequestContextFactoryTest {
         }
     }
 
+    @Test
+    void shouldCreateContextFromModernTransportWithRequestInfo() {
+        // given
+        var givenClientInfo = new McpSchema.Implementation("modern-client", "2.0.0");
+        java.util.function.Consumer<McpSchema.ProgressNotification> givenProgress = notification -> {};
+        var givenRequestInfo = new McpRequestContext.ModernRequestInfo("2026-07-28", givenClientInfo, givenProgress);
+
+        try (MockedStatic<RequestContextHolder> mockedHolder = mockStatic(RequestContextHolder.class)) {
+            mockedHolder
+                    .when(RequestContextHolder::currentRequestAttributes)
+                    .thenThrow(new IllegalStateException("No request context available"));
+
+            // when
+            var context = factory.forModernTransport(givenRequestInfo, callToolRequest, givenOperation());
+
+            // then
+            then(context.protocolVersion()).isEqualTo("2026-07-28");
+            then(context.clientInfo()).isEqualTo(givenClientInfo);
+            then(context.progressNotification()).isSameAs(givenProgress);
+            then(context.sessionId()).isNull();
+            then(context.callToolRequest()).isSameAs(callToolRequest);
+        }
+    }
+
+    @Test
+    void shouldCreateContextFromModernTransportWithoutToolRequest() {
+        // given
+        var givenRequestInfo = new McpRequestContext.ModernRequestInfo("2026-07-28", null, null);
+
+        try (MockedStatic<RequestContextHolder> mockedHolder = mockStatic(RequestContextHolder.class)) {
+            mockedHolder
+                    .when(RequestContextHolder::currentRequestAttributes)
+                    .thenThrow(new IllegalStateException("No request context available"));
+
+            // when
+            var context = factory.forModernTransport(givenRequestInfo);
+
+            // then
+            then(context.protocolVersion()).isEqualTo("2026-07-28");
+            then(context.clientInfo()).isNull();
+            then(context.progressNotification()).isNull();
+            then(context.callToolRequest()).isNull();
+            then(context.openApiOperation()).isNull();
+        }
+    }
+
+    @Test
+    void shouldNotReportProtocolVersionForSessionBasedTransport() {
+        // given
+        try (MockedStatic<RequestContextHolder> mockedHolder = mockStatic(RequestContextHolder.class)) {
+            mockedHolder
+                    .when(RequestContextHolder::currentRequestAttributes)
+                    .thenThrow(new IllegalStateException("No request context available"));
+
+            // when
+            var context = factory.forStatefulTransport(exchange, callToolRequest, givenOperation());
+
+            // then
+            then(context.protocolVersion()).isNull();
+            then(context.modernRequestInfo()).isNull();
+        }
+    }
+
     private FullOperation givenOperation() {
         return new FullOperation("/", PathItem.HttpMethod.GET, new Operation(), new OpenAPI());
     }

@@ -108,6 +108,36 @@ public class McpRequestContextFactory {
     }
 
     /**
+     * Creates an MCP request context for a tool call served over the MCP 2026-07-28 protocol.
+     *
+     * @param modernRequestInfo the protocol version, client information and progress notification
+     *                          consumer the request carries
+     * @param toolRequest       the MCP tool invocation request
+     * @param fullOperation     the set of information from OpenAPI specification that
+     *                          defines the API endpoint backing this tool
+     * @return a new context instance without an exchange but with the request information
+     */
+    public McpRequestContext forModernTransport(
+            McpRequestContext.ModernRequestInfo modernRequestInfo,
+            McpSchema.CallToolRequest toolRequest,
+            FullOperation fullOperation) {
+        return new McpRequestContext(
+                getCurrentHttpServletRequest(), toolRequest, null, null, fullOperation, modernRequestInfo);
+    }
+
+    /**
+     * Creates an MCP request context for a prompt or resource request served over the MCP
+     * 2026-07-28 protocol.
+     *
+     * @param modernRequestInfo the protocol version and client information the request carries
+     * @return a new context instance with the HTTP request and request information, but no
+     *         tool-specific data
+     */
+    public McpRequestContext forModernTransport(McpRequestContext.ModernRequestInfo modernRequestInfo) {
+        return new McpRequestContext(getCurrentHttpServletRequest(), null, null, null, null, modernRequestInfo);
+    }
+
+    /**
      * Creates an MCP request context for servlet filters.
      * <p>
      * Servlet filters have direct access to the {@link HttpServletRequest} and don't need
