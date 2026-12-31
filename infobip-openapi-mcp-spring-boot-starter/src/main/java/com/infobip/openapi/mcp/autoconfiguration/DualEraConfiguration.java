@@ -32,9 +32,16 @@ import io.modelcontextprotocol.modern.server.feature.ToolsFeature;
 import io.modelcontextprotocol.server.McpTransportContextExtractor;
 import io.modelcontextprotocol.server.transport.ServerHttpHeaderValidator;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.ai.mcp.annotation.McpPrompt;
+import org.springframework.ai.mcp.annotation.McpResource;
+import org.springframework.ai.mcp.annotation.spring.SyncMcpAnnotationProviders;
 import org.springframework.ai.mcp.customizer.McpServerCustomizer;
 import org.springframework.ai.mcp.modern.InMemorySyncPromptRepository;
 import org.springframework.ai.mcp.modern.InMemorySyncResourceRepository;
@@ -45,6 +52,7 @@ import org.springframework.ai.mcp.server.common.autoconfigure.McpServerAutoConfi
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerStatelessAutoConfiguration;
 import org.springframework.ai.mcp.server.common.autoconfigure.ModernToolCallbackConverterAutoConfiguration;
 import org.springframework.ai.mcp.server.common.autoconfigure.StatelessToolCallbackConverterAutoConfiguration;
+import org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerAutoConfiguration.ServerMcpAnnotatedBeans;
 import org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerProperties;
 import org.springframework.ai.mcp.server.common.autoconfigure.annotations.ModernServerSpecificationFactoryAutoConfiguration;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerModernProperties;
@@ -146,10 +154,10 @@ class DualEraConfiguration {
             McpServerProperties serverProperties,
             McpServerModernProperties modernProperties) {
         return InMemorySyncPromptRepository.builder()
-                .prompts(promptRegistry.getPrompts().stream()
-                        .map(dualEraModernPromptSpecBuilder::buildSyncPrompt)
-                        .toList())
-                .prompts(codeDefinedPrompts.stream().flatMap(List::stream).toList())
+                .prompts(merge(
+                        promptRegistry.getPrompts().stream().map(dualEraModernPromptSpecBuilder::buildSyncPrompt),
+                        codeDefinedPrompts,
+                        prompt -> prompt.definition().name()))
                 .changeBroadcaster(dualEraModernChangeFeed)
                 .completionSupported(serverProperties.getCapabilities().isCompletion())
                 .pageSize(modernProperties.getPageSize())
@@ -167,18 +175,18 @@ class DualEraConfiguration {
             McpServerModernProperties modernProperties) {
         var resources = resourceRegistry.getResources();
         return InMemorySyncResourceRepository.builder()
-                .resources(resources.stream()
-                        .filter(resource -> !resource.isTemplate())
-                        .map(dualEraModernResourceSpecBuilder::buildSyncResource)
-                        .toList())
-                .resources(codeDefinedResources.stream().flatMap(List::stream).toList())
-                .resourceTemplates(resources.stream()
-                        .filter(RegisteredResource::isTemplate)
-                        .map(dualEraModernResourceSpecBuilder::buildSyncResourceTemplate)
-                        .toList())
-                .resourceTemplates(codeDefinedResourceTemplates.stream()
-                        .flatMap(List::stream)
-                        .toList())
+                .resources(merge(
+                        resources.stream()
+                                .filter(resource -> !resource.isTemplate())
+                                .map(dualEraModernResourceSpecBuilder::buildSyncResource),
+                        codeDefinedResources,
+                        registration -> registration.resource().uri()))
+                .resourceTemplates(merge(
+                        resources.stream()
+                                .filter(RegisteredResource::isTemplate)
+                                .map(dualEraModernResourceSpecBuilder::buildSyncResourceTemplate),
+                        codeDefinedResourceTemplates,
+                        registration -> registration.template().definition().uriTemplate()))
                 .changeBroadcaster(dualEraModernChangeFeed)
                 .subscribeSupported(modernProperties.isResourceSubscribe())
                 .completionSupported(serverProperties.getCapabilities().isCompletion())
@@ -326,7 +334,44 @@ class DualEraConfiguration {
             name = "enabled",
             havingValue = "true",
             matchIfMissing = true)
-    static class AnnotatedFeatures extends ModernServerSpecificationFactoryAutoConfiguration {}
+    static class AnnotatedFeatures extends ModernServerSpecificationFactoryAutoConfiguration {
+
+        @Bean
+        @Override
+        public List<McpSyncPrompt> modernPrompts(
+                ServerMcpAnnotatedBeans beans,
+                @Qualifier("mcpServerJsonMapper") ObjectProvider<JsonMapper> jsonMapper) {
+            return withoutCompletionsIfRejected(
+                    () -> super.modernPrompts(beans, jsonMapper),
+                    () -> SyncMcpAnnotationProviders.modernPrompts(
+                            beans.getBeansByAnnotation(McpPrompt.class), mcpJsonMapper(jsonMapper)));
+        }
+
+        @Bean
+        @Override
+        public List<SyncResourceTemplateRegistration> modernResourceTemplates(
+                ServerMcpAnnotatedBeans beans,
+                @Qualifier("mcpServerJsonMapper") ObjectProvider<JsonMapper> jsonMapper) {
+            return withoutCompletionsIfRejected(
+                    () -> super.modernResourceTemplates(beans, jsonMapper),
+                    () -> SyncMcpAnnotationProviders.modernResourceTemplates(
+                            beans.getBeansByAnnotation(McpResource.class), mcpJsonMapper(jsonMapper)));
+        }
+
+        /**
+         * Spring AI rejects {@code @McpComplete} methods for prompts and resource templates of the OpenAPI
+         * specification, which must not keep the application from starting.
+         */
+        private static <T> List<T> withoutCompletionsIfRejected(
+                Supplier<List<T>> withCompletions, Supplier<List<T>> withoutCompletions) {
+            try {
+                return withCompletions.get();
+            } catch (IllegalStateException | IllegalArgumentException e) {
+                LOGGER.warn("Completions are not served over MCP 2026-07-28: {}", e.getMessage());
+                return withoutCompletions.get();
+            }
+        }
+    }
 
     /**
      * Adds the tools defined in code as {@code ToolCallback} beans. Spring AI adds them only to its own servers.
@@ -337,6 +382,17 @@ class DualEraConfiguration {
         StatelessToolCallbackConverterAutoConfiguration.ToolCallbackConverterCondition.class
     })
     static class ToolCallbacks extends ModernToolCallbackConverterAutoConfiguration {}
+
+    /**
+     * Code wins over the OpenAPI specification for the same key, as on the server of the earlier revisions.
+     */
+    private static <T> List<T> merge(
+            Stream<T> fromSpecification, ObjectProvider<List<T>> fromCode, Function<T, String> key) {
+        var merged = new LinkedHashMap<String, T>();
+        Stream.concat(fromSpecification, fromCode.stream().flatMap(List::stream))
+                .forEach(feature -> merged.put(key.apply(feature), feature));
+        return List.copyOf(merged.values());
+    }
 
     private static McpJsonMapper mcpJsonMapper(ObjectProvider<JsonMapper> jsonMapper) {
         var mapper = jsonMapper.getIfAvailable();

@@ -6,6 +6,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.BDDAssertions.then;
+import static org.assertj.core.api.BDDAssertions.tuple;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.infobip.openapi.mcp.openapi.OpenApiTestBase;
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.ai.mcp.annotation.McpComplete;
 import org.springframework.ai.mcp.annotation.McpPrompt;
 import org.springframework.ai.mcp.annotation.McpResource;
 import org.springframework.ai.mcp.annotation.McpTool;
@@ -134,7 +136,8 @@ class DualEraIntegrationTest {
             Map.of("MCP-Protocol-Version", "2026-07-28", "Mcp-Method", "tools/list");
 
     /**
-     * Tools, a prompt and a resource that an application defines in code, next to the OpenAPI specification.
+     * Features that an application defines in code, next to the OpenAPI specification. The completions belong to a
+     * prompt and a resource template of the specification.
      */
     static class CodeDefinedFeatures {
 
@@ -155,9 +158,24 @@ class DualEraIntegrationTest {
             return "Hello from code";
         }
 
+        @McpPrompt(name = "overridden_prompt", description = "From code")
+        public String overriddenPrompt() {
+            return "Hello from code";
+        }
+
         @McpResource(uri = "test://annotated", name = "annotated_resource")
         public String annotatedResource() {
             return "Hello from code";
+        }
+
+        @McpComplete(prompt = "specification_prompt")
+        public List<String> completePrompt(String value) {
+            return List.of(value + " from code");
+        }
+
+        @McpComplete(uri = "api://users/{id}")
+        public List<String> completeResourceTemplate(String value) {
+            return List.of(value + " from code");
         }
     }
 
@@ -205,6 +223,12 @@ class DualEraIntegrationTest {
                         .extracting(McpSchema.Tool::name)
                         .containsExactlyInAnyOrder("get_messages", "annotated_tool", "callback_tool");
                 then(result.isError()).isFalse();
+                then(client.completeCompletion(new McpSchema.CompleteRequest(
+                                        new McpSchema.PromptReference("specification_prompt"),
+                                        new McpSchema.CompleteRequest.CompleteArgument("name", "A")))
+                                .completion()
+                                .values())
+                        .containsExactly("A from code");
             }
         }
 
@@ -234,8 +258,13 @@ class DualEraIntegrationTest {
             then(annotatedToolResult.isError()).isFalse();
             then(callbackToolResult.isError()).isFalse();
             then(prompts)
-                    .extracting(io.modelcontextprotocol.modern.McpSchema.Prompt::name)
-                    .containsExactly("annotated_prompt");
+                    .extracting(
+                            io.modelcontextprotocol.modern.McpSchema.Prompt::name,
+                            io.modelcontextprotocol.modern.McpSchema.Prompt::description)
+                    .containsExactlyInAnyOrder(
+                            tuple("annotated_prompt", "Prompt defined with an annotation"),
+                            tuple("overridden_prompt", "From code"),
+                            tuple("specification_prompt", "From specification"));
             then(resources)
                     .extracting(io.modelcontextprotocol.modern.McpSchema.Resource::name)
                     .containsExactly("annotated_resource");
@@ -349,7 +378,23 @@ class DualEraIntegrationTest {
                                     {
                                         "openapi": "3.1.0",
                                         "info": {"title": "Dual-era API", "version": "1.0.0"},
+                                        "x-mcp-prompts": [
+                                            {"name": "specification_prompt", "description": "From specification",
+                                             "arguments": [{"name": "name", "required": true}],
+                                             "messages": [{"role": "user", "content": "Hello {{name}}!"}]},
+                                            {"name": "overridden_prompt", "description": "From specification",
+                                             "messages": [{"role": "user", "content": "Hello!"}]}
+                                        ],
                                         "paths": {
+                                            "/users/{id}": {
+                                                "get": {
+                                                    "operationId": "get-user",
+                                                    "x-mcp-resource": true,
+                                                    "parameters": [{"name": "id", "in": "path", "required": true,
+                                                        "schema": {"type": "string"}}],
+                                                    "responses": {"200": {"description": "OK"}}
+                                                }
+                                            },
                                             "/messages": {
                                                 "get": {
                                                     "operationId": "get-messages",
